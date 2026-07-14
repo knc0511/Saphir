@@ -1,8 +1,39 @@
-﻿const { Events } = require("discord.js");
-const { getVoiceTempSettings } = require("../settings/voiceTempSetting");
+﻿const { ChannelType, Events, PermissionsBitField } = require("discord.js");
+const {
+  getVoiceTempSettings,
+  isTempTriggerChannel,
+  addCreatedTempChannel,
+} = require("../settings/voiceTempSetting");
 
-function isEnabledTempChannel(settings, channelId) {
-  return Boolean(channelId && settings.VOICE_TEMP_CHANNELS?.[channelId]);
+async function createTempVoiceChannel(guild, sourceChannel, member) {
+  const nameBase = sourceChannel?.name?.trim() || "임시 통화방";
+  return guild.channels.create({
+    name: `${nameBase} - ${member.displayName}`,
+    type: ChannelType.GuildVoice,
+    parent: sourceChannel?.parentId ?? null,
+    bitrate: sourceChannel?.bitrate ?? undefined,
+    userLimit: sourceChannel?.userLimit ?? 0,
+    rtcRegion: sourceChannel?.rtcRegion ?? undefined,
+    permissionOverwrites: [
+      {
+        id: guild.roles.everyone.id,
+        allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.Connect],
+      },
+      {
+        id: member.id,
+        allow: [
+          PermissionsBitField.Flags.ViewChannel,
+          PermissionsBitField.Flags.Connect,
+          PermissionsBitField.Flags.Speak,
+          PermissionsBitField.Flags.Stream,
+          PermissionsBitField.Flags.UseVAD,
+          PermissionsBitField.Flags.MoveMembers,
+          PermissionsBitField.Flags.ManageChannels,
+        ],
+      },
+    ],
+    reason: "임시통화방 자동 생성",
+  });
 }
 
 module.exports = function registerVoiceTempCreate(client) {
@@ -12,12 +43,15 @@ module.exports = function registerVoiceTempCreate(client) {
       if (!newState.guild) return;
 
       const settings = await getVoiceTempSettings(newState.guild.id);
-      if (!isEnabledTempChannel(settings, newState.channelId)) return;
+      if (!isTempTriggerChannel(settings, newState.channelId)) return;
 
-      const user = newState.member?.user ?? newState.user;
-      if (!user || user.bot) return;
+      const member = newState.member;
+      if (!member || member.user.bot) return;
+      if (!newState.channel) return;
 
-      // 임시통화방 생성 기능은 여기서 이어서 구현한다.
+      const tempChannel = await createTempVoiceChannel(newState.guild, newState.channel, member);
+      await addCreatedTempChannel(newState.guild.id, tempChannel.id);
+      await member.voice.setChannel(tempChannel.id, "임시통화방으로 이동");
     } catch (error) {
       console.error("voice temp create error:", error);
     }

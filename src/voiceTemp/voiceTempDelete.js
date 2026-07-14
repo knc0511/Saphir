@@ -1,9 +1,9 @@
 ﻿const { Events } = require("discord.js");
-const { getVoiceTempSettings } = require("../settings/voiceTempSetting");
-
-function isEnabledTempChannel(settings, channelId) {
-  return Boolean(channelId && settings.VOICE_TEMP_CHANNELS?.[channelId]);
-}
+const {
+  getVoiceTempSettings,
+  isCreatedTempChannel,
+  removeCreatedTempChannel,
+} = require("../settings/voiceTempSetting");
 
 module.exports = function registerVoiceTempDelete(client) {
   client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
@@ -12,12 +12,14 @@ module.exports = function registerVoiceTempDelete(client) {
       if (!oldState.guild) return;
 
       const settings = await getVoiceTempSettings(oldState.guild.id);
-      if (!isEnabledTempChannel(settings, oldState.channelId)) return;
+      if (!isCreatedTempChannel(settings, oldState.channelId)) return;
 
-      const user = oldState.member?.user ?? oldState.user;
-      if (!user || user.bot) return;
+      const channel = oldState.channel;
+      if (!channel) return;
+      if (channel.members.size > 0) return;
 
-      // 임시통화방 삭제 기능은 여기서 이어서 구현한다.
+      await removeCreatedTempChannel(oldState.guild.id, oldState.channelId);
+      await channel.delete("임시통화방이 비어 자동 삭제");
     } catch (error) {
       console.error("voice temp delete error:", error);
     }

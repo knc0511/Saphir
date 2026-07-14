@@ -43,22 +43,62 @@ async function writeData(data) {
 
 async function getVoiceTempSettings(guildId) {
   const data = await readData();
-  data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {} };
+  data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {}, VOICE_TEMP_CREATED_CHANNEL_IDS: [] };
   data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
+  data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
   return data.guilds[guildId];
 }
 
 async function setVoiceTempChannel(guildId, channelId, enabled) {
   const data = await readData();
-  data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {} };
+  data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {}, VOICE_TEMP_CREATED_CHANNEL_IDS: [] };
   data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
+  data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
   data.guilds[guildId].VOICE_TEMP_CHANNELS[channelId] = Boolean(enabled);
   await writeData(data);
   return data.guilds[guildId];
 }
 
+async function addCreatedTempChannel(guildId, channelId) {
+  const data = await readData();
+  data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {}, VOICE_TEMP_CREATED_CHANNEL_IDS: [] };
+  data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
+  data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
+
+  if (!data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.includes(channelId)) {
+    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.push(channelId);
+    await writeData(data);
+  }
+
+  return data.guilds[guildId];
+}
+
+async function removeCreatedTempChannel(guildId, channelId) {
+  const data = await readData();
+  data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {}, VOICE_TEMP_CREATED_CHANNEL_IDS: [] };
+  data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
+  data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
+
+  data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS = data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.filter((id) => id !== channelId);
+  await writeData(data);
+  return data.guilds[guildId];
+}
+
+function isTempTriggerChannel(settings, channelId) {
+  return Boolean(channelId && settings.VOICE_TEMP_CHANNELS?.[channelId]);
+}
+
+function isCreatedTempChannel(settings, channelId) {
+  return Boolean(channelId && settings.VOICE_TEMP_CREATED_CHANNEL_IDS?.includes(channelId));
+}
+
 function formatChannelMention(channelId) {
   return channelId ? `(<#${channelId}>)` : "(지정되지않음)";
+}
+
+function getContextChannelId(interaction, fallback = null) {
+  const [, channelId] = String(interaction.customId ?? "").split(":");
+  return channelId || fallback || interaction.channelId;
 }
 
 function buildPanel(settings, contextChannelId) {
@@ -86,8 +126,8 @@ function buildPanel(settings, contextChannelId) {
           {
             type: ComponentType.ActionRow,
             components: [
-              new ButtonBuilder().setCustomId("voicetemp_true").setLabel("활성화").setStyle(ButtonStyle.Success).toJSON(),
-              new ButtonBuilder().setCustomId("voicetemp_false").setLabel("비활성화").setStyle(ButtonStyle.Danger).toJSON(),
+              new ButtonBuilder().setCustomId(`voicetemp_true:${contextChannelId}`).setLabel("활성화").setStyle(ButtonStyle.Success).toJSON(),
+              new ButtonBuilder().setCustomId(`voicetemp_false:${contextChannelId}`).setLabel("비활성화").setStyle(ButtonStyle.Danger).toJSON(),
             ],
           },
         ],
@@ -110,11 +150,12 @@ async function handleVoiceTempSetting(interaction) {
 }
 
 async function handleVoiceTempSettingComponent(interaction) {
-  if (interaction.customId !== "voicetemp_true" && interaction.customId !== "voicetemp_false") return;
-
-  const enabled = interaction.customId === "voicetemp_true";
-  const updated = await setVoiceTempChannel(interaction.guildId, interaction.channelId, enabled);
-  await interaction.update(await buildPanel(updated, interaction.channelId));
+  if (interaction.customId.startsWith("voicetemp_true") || interaction.customId.startsWith("voicetemp_false")) {
+    const enabled = interaction.customId.startsWith("voicetemp_true");
+    const contextChannelId = getContextChannelId(interaction);
+    const updated = await setVoiceTempChannel(interaction.guildId, contextChannelId, enabled);
+    await interaction.update(await buildPanel(updated, contextChannelId));
+  }
 }
 
 module.exports = {
@@ -124,7 +165,8 @@ module.exports = {
   handleVoiceTempSettingComponent,
   getVoiceTempSettings,
   setVoiceTempChannel,
+  addCreatedTempChannel,
+  removeCreatedTempChannel,
+  isTempTriggerChannel,
+  isCreatedTempChannel,
 };
-
-
-
