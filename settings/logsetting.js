@@ -46,7 +46,12 @@ function formatStatus(label, enabled, channelId) {
   return `${label}: ${enabled ? "활성화" : "비활성화"} ${formatChannelMention(channelId)}`;
 }
 
-async function buildPanel(settings, contextChannelId) {
+function getContextChannelId(interaction, fallback = null) {
+  const [, channelId] = String(interaction.customId ?? "").split(":");
+  return channelId || fallback || interaction.channelId;
+}
+
+function buildPanel(settings, contextChannelId) {
   const selectedType = settings.SELECTED_LOG_TYPE;
   const selectedLabel = getSelectedLabel(selectedType);
   const selectedEnabled = getEnabledState(settings);
@@ -54,7 +59,7 @@ async function buildPanel(settings, contextChannelId) {
 
   const selectRow = new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
-      .setCustomId("logsetting_select")
+      .setCustomId(`logsetting_select:${contextChannelId}`)
       .setPlaceholder("로그 종류를 선택하세요")
       .addOptions(
         {
@@ -91,8 +96,8 @@ async function buildPanel(settings, contextChannelId) {
   );
 
   const buttonRow = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId("logsetting_true").setLabel("활성화").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId("logsetting_false").setLabel("비활성화").setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(`logsetting_true:${contextChannelId}`).setLabel("활성화").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`logsetting_false:${contextChannelId}`).setLabel("비활성화").setStyle(ButtonStyle.Danger),
   );
 
   return {
@@ -148,8 +153,9 @@ async function handleLogSetting(interaction) {
     SELECTED_LOG_TYPE: "join",
   };
 
+  const channelId = interaction.options.getChannel("channel")?.id ?? interaction.channelId;
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  await interaction.editReply(await buildPanel(current, interaction.channelId));
+  await interaction.editReply(await buildPanel(current, channelId));
 }
 
 async function handleLogSettingComponent(interaction) {
@@ -167,17 +173,18 @@ async function handleLogSettingComponent(interaction) {
     SELECTED_LOG_TYPE: "join",
   };
 
-  if (interaction.customId === "logsetting_select") {
+  const contextChannelId = getContextChannelId(interaction);
+
+  if (interaction.customId.startsWith("logsetting_select")) {
     const selected = interaction.values[0];
     const nextSelected = selected === "voice" ? "join" : selected;
     const updated = await setSelectedLogType(interaction.guildId, nextSelected);
-    await interaction.update(await buildPanel(updated, interaction.channelId));
+    await interaction.update(await buildPanel(updated, contextChannelId));
     return;
   }
 
-  const enabled = interaction.customId === "logsetting_true";
+  const enabled = interaction.customId.startsWith("logsetting_true");
   const logType = current.SELECTED_LOG_TYPE;
-  const selectedChannelId = interaction.options?.getChannel?.("channel")?.id ?? interaction.channelId;
   const channelKey =
     logType === "message_delete"
       ? "MESSAGE_DELETE_LOG_CHANNEL_ID"
@@ -203,7 +210,7 @@ async function handleLogSettingComponent(interaction) {
   const patch = enabled
     ? {
         [enabledKey]: true,
-        ...(selectedChannelId ? { [channelKey]: selectedChannelId } : {}),
+        ...(contextChannelId ? { [channelKey]: contextChannelId } : {}),
       }
     : {
         [enabledKey]: false,
@@ -211,7 +218,7 @@ async function handleLogSettingComponent(interaction) {
       };
 
   const updated = await setGuildSettings(interaction.guildId, patch);
-  await interaction.update(await buildPanel(updated, interaction.channelId));
+  await interaction.update(await buildPanel(updated, contextChannelId));
 }
 
 module.exports = {
