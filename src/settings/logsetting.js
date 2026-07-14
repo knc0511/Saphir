@@ -10,6 +10,23 @@
 const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-api-types/v10");
 const { getGuildSettings, setGuildSettings, setSelectedLogType } = require("../storage");
 
+const DEFAULT_SETTINGS = {
+  VOICE_LOG_CHANNEL_ID: null,
+  MESSAGE_DELETE_LOG_CHANNEL_ID: null,
+  MESSAGE_EDIT_LOG_CHANNEL_ID: null,
+  VOICE_RENAME_LOG_CHANNEL_ID: null,
+  REACTION_LOG_CHANNEL_ID: null,
+  VOICE_LOG_ENABLED: false,
+  MESSAGE_DELETE_LOG_ENABLED: false,
+  MESSAGE_EDIT_LOG_ENABLED: false,
+  VOICE_RENAME_LOG_ENABLED: false,
+  REACTION_LOG_ENABLED: false,
+  SELECTED_LOG_TYPE: "join",
+};
+
+function getDefaultSettings() {
+  return { ...DEFAULT_SETTINGS };
+}
 const commandData = new SlashCommandBuilder()
   .setName("로그설정")
   .setDescription("로그 종류별 채널과 활성 여부를 설정합니다.")
@@ -139,19 +156,7 @@ async function registerLogSettingCommand(client) {
 }
 
 async function handleLogSetting(interaction) {
-  const current = (await getGuildSettings(interaction.guildId)) ?? {
-    VOICE_LOG_CHANNEL_ID: null,
-    MESSAGE_DELETE_LOG_CHANNEL_ID: null,
-    MESSAGE_EDIT_LOG_CHANNEL_ID: null,
-    VOICE_RENAME_LOG_CHANNEL_ID: null,
-    REACTION_LOG_CHANNEL_ID: null,
-    VOICE_LOG_ENABLED: false,
-    MESSAGE_DELETE_LOG_ENABLED: false,
-    MESSAGE_EDIT_LOG_ENABLED: false,
-    VOICE_RENAME_LOG_ENABLED: false,
-    REACTION_LOG_ENABLED: false,
-    SELECTED_LOG_TYPE: "join",
-  };
+  const current = (await getGuildSettings(interaction.guildId)) ?? getDefaultSettings();
 
   const channelId = interaction.options.getChannel("channel")?.id ?? interaction.channelId;
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -159,19 +164,7 @@ async function handleLogSetting(interaction) {
 }
 
 async function handleLogSettingComponent(interaction) {
-  const current = (await getGuildSettings(interaction.guildId)) ?? {
-    VOICE_LOG_CHANNEL_ID: null,
-    MESSAGE_DELETE_LOG_CHANNEL_ID: null,
-    MESSAGE_EDIT_LOG_CHANNEL_ID: null,
-    VOICE_RENAME_LOG_CHANNEL_ID: null,
-    REACTION_LOG_CHANNEL_ID: null,
-    VOICE_LOG_ENABLED: false,
-    MESSAGE_DELETE_LOG_ENABLED: false,
-    MESSAGE_EDIT_LOG_ENABLED: false,
-    VOICE_RENAME_LOG_ENABLED: false,
-    REACTION_LOG_ENABLED: false,
-    SELECTED_LOG_TYPE: "join",
-  };
+  const current = (await getGuildSettings(interaction.guildId)) ?? getDefaultSettings();
 
   const contextChannelId = getContextChannelId(interaction);
 
@@ -227,3 +220,4 @@ module.exports = {
   handleLogSetting,
   handleLogSettingComponent,
 };
+
