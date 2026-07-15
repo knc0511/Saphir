@@ -96,6 +96,24 @@ function formatChannelMention(channelId) {
   return channelId ? `(<#${channelId}>)` : "(지정되지않음)";
 }
 
+function formatCurrentStatus(enabled) {
+  return enabled ? "활성화" : "비활성화";
+}
+
+function formatTriggerList(settings) {
+  const enabledChannels = Object.entries(settings.VOICE_TEMP_CHANNELS ?? {})
+    .filter(([, enabled]) => Boolean(enabled))
+    .map(([channelId]) => formatChannelMention(channelId));
+
+  if (!enabledChannels.length) return "없음";
+  return enabledChannels.join(", ");
+}
+
+function formatCreatedChannelSummary(settings) {
+  const createdChannels = settings.VOICE_TEMP_CREATED_CHANNEL_IDS ?? [];
+  return `${createdChannels.length}개`;
+}
+
 function getContextChannelId(interaction, fallback = null) {
   const [, channelId] = String(interaction.customId ?? "").split(":");
   return channelId || fallback || interaction.channelId;
@@ -118,8 +136,13 @@ function buildPanel(settings, contextChannelId) {
             type: ComponentType.TextDisplay,
             content: [
               `현재 설정된 채널: ${formatChannelMention(contextChannelId)}`,
-              `상태: ${enabled ? "활성화" : "비활성화"}`,
-              `활성화된 채널 수: ${enabledCount}개`,
+              `선택 채널 상태: ${formatCurrentStatus(enabled)}`,
+              `활성화된 트리거 채널 수: ${enabledCount}개`,
+              `활성화된 트리거 채널: ${formatTriggerList(settings)}`,
+              `현재 생성된 임시통화방 수: ${formatCreatedChannelSummary(settings)}`,
+              "",
+              "-# 이 채널에 입장하면 새 임시통화방이 생성되고 자동으로 이동합니다.",
+              "-# 생성된 임시통화방이 비면 자동으로 삭제됩니다.",
             ].join("\n"),
           },
           { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
