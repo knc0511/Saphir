@@ -5,10 +5,14 @@ const {
   addCreatedTempChannel,
 } = require("../settings/voiceTempSetting");
 
+function createTempRoomName() {
+  const roomNumber = Math.floor(Math.random() * 1000);
+  return `${roomNumber}호실 통화방`;
+}
+
 async function createTempVoiceChannel(guild, sourceChannel, member) {
-  const nameBase = sourceChannel?.name?.trim() || "임시 통화방";
   return guild.channels.create({
-    name: `${nameBase} - ${member.displayName}`,
+    name: createTempRoomName(),
     type: ChannelType.GuildVoice,
     parent: sourceChannel?.parentId ?? null,
     bitrate: sourceChannel?.bitrate ?? undefined,
