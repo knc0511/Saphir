@@ -1,9 +1,9 @@
-﻿const { ChannelType, Events } = require("discord.js");
+const { Events } = require("discord.js");
 const {
   getVoiceTempSettings,
   isCreatedTempChannel,
   removeCreatedTempChannel,
-} = require("../settings/voiceTempSetting");
+} = require("../commands/voiceTempSettingHandler");
 
 module.exports = function registerVoiceTempDelete(client) {
   client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
@@ -18,11 +18,10 @@ module.exports = function registerVoiceTempDelete(client) {
       if (!channel) return;
       if (channel.members.size > 0) return;
 
-      await removeCreatedTempChannel(oldState.guild.id, oldState.channelId);
       await channel.delete("임시통화방이 비어 자동 삭제");
+      await removeCreatedTempChannel(oldState.guild.id, oldState.channelId);
     } catch (error) {
       console.error("voice temp delete error:", error);
     }
   });
 };
-

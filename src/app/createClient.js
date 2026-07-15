@@ -1,4 +1,4 @@
-﻿const { ActivityType, Client, Events, GatewayIntentBits, Partials } = require("discord.js");
+const { ActivityType, Client, GatewayIntentBits, Partials } = require("discord.js");
 
 function createRailRaClient() {
   return new Client({
@@ -25,14 +25,7 @@ function applyIdlePresence(client) {
   });
 }
 
-function bindReady(client, onReady) {
-  client.once(Events.ClientReady, async (readyClient) => {
-    onReady?.(readyClient);
-  });
-}
-
 module.exports = {
   createRailRaClient,
   applyIdlePresence,
-  bindReady,
 };

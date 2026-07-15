@@ -1,50 +1,35 @@
-﻿const { AuditLogEvent, ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord.js");
-const { getGuildSettings } = require("../storage");
+const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord.js");
+const { getGuildSettings } = require("../infrastructure/storage");
 const { isAutomationMessage } = require("../utils/logGuards");
+const { formatCustomEmojiLinks, formatAttachmentLinks, formatStickerLinks } = require("./media/mediaLinks");
 
-function formatMediaSection(attachments, stickers) {
-  const items = [];
+const MAX_MESSAGE_CONTENT_LENGTH = 500;
 
-  if (stickers?.size) {
-    items.push(...stickers.map((sticker) => {
-      const stickerName = "sticker-" + (sticker?.name ?? "알 수 없음");
-      const stickerUrl = sticker?.url ?? "";
-      return stickerUrl ? "[" + stickerName + "](<" + stickerUrl + ">)" : stickerName;
-    }));
-  }
-
-  if (attachments?.size) {
-    items.push(...attachments.map((attachment) => "[" + attachment.name + "](<" + attachment.url + ">)"));
-  }
-
-  if (items.length === 0) return null;
-  return ["**첨부파일 " + items.length + "개**", "> " + items.join(" / ")];
-}
-
-function buildUserLine(userId, label, deleteExecutor) {
-  return [
-    `**${label}**`,
-    `> <@${userId}> **(ID: ${userId})**`,
-    ...(deleteExecutor ? [`-# 삭제한 관리자 - <@${deleteExecutor.id}>`] : []),
-  ].join("\n");
+function buildUserLine(userId, label) {
+  return [`**${label}**`, `> <@${userId}> **(ID: ${userId})**`].join("\n");
 }
 
 function buildChannelLine(channelId, channelName, label) {
   return [`**${label}**`, `> <#${channelId}> **(ID: ${channelId})**`, `> 채널 명칭 - \`${channelName}\``].join("\n");
 }
 
-async function resolveDeleteExecutor(message) {
-  try {
-    const auditLogs = await message.guild.fetchAuditLogs({ type: AuditLogEvent.MessageDelete, limit: 5 });
-    const entry = auditLogs.entries.find((log) => {
-      const targetChannelId = log.extra?.channel?.id ?? log.target?.id;
-      return targetChannelId === message.channelId && Date.now() - log.createdTimestamp < 15000;
-    });
+function escapeMarkdownText(text) {
+  return String(text)
+    .replace(/`/g, "ˋ")
+    .replace(/~/g, "〜")
+    .replace(/\|/g, "｜")
+    .replace(/\r\n|\r|\n/g, " ");
+}
 
-    return entry?.executor ?? null;
-  } catch {
-    return null;
+function formatMessageContent(content) {
+  const normalized = escapeMarkdownText(content).trim();
+  if (!normalized) return null;
+
+  if (normalized.length <= MAX_MESSAGE_CONTENT_LENGTH) {
+    return normalized;
   }
+
+  return `${normalized.slice(0, MAX_MESSAGE_CONTENT_LENGTH - 1)}…`;
 }
 
 module.exports = function registerMessageDeleteLog(client) {
@@ -66,12 +51,13 @@ module.exports = function registerMessageDeleteLog(client) {
       }
 
       const author = message.author;
-      const deleteExecutor = await resolveDeleteExecutor(message);
       const channelName = (message.channel?.name ?? "알 수 없음").replace(/`/g, "ˋ");
       const postedAt = message.createdTimestamp ? Math.floor(message.createdTimestamp / 1000) : null;
       const deletedAt = Math.floor(Date.now() / 1000);
-      const content = message.content?.trim();
-      const mediaSection = formatMediaSection(message.attachments, message.stickers);
+      const content = formatMessageContent(message.content);
+      const customEmojiSection = formatCustomEmojiLinks(message.content);
+      const stickerSection = await formatStickerLinks(message, message.guild);
+      const attachmentSection = formatAttachmentLinks(message);
 
       const timeLines = [
         postedAt ? `-# 메시지 전송 시각 - <t:${postedAt}:F> | <t:${postedAt}:T>` : null,
@@ -82,7 +68,7 @@ module.exports = function registerMessageDeleteLog(client) {
         { type: ComponentType.TextDisplay, content: "## 메시지가 삭제되었어요" },
         { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
         { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
-        { type: ComponentType.TextDisplay, content: buildUserLine(author?.id ?? "알 수 없음", "삭제된 메시지 작성자", deleteExecutor) },
+        { type: ComponentType.TextDisplay, content: buildUserLine(author?.id ?? "알 수 없음", "삭제된 메시지 작성자") },
       ];
 
       if (content) {
@@ -92,8 +78,16 @@ module.exports = function registerMessageDeleteLog(client) {
         });
       }
 
-      if (mediaSection) {
-        components.push({ type: ComponentType.TextDisplay, content: mediaSection.join("\n") });
+      if (customEmojiSection) {
+        components.push({ type: ComponentType.TextDisplay, content: customEmojiSection.join("\n") });
+      }
+
+      if (stickerSection) {
+        components.push({ type: ComponentType.TextDisplay, content: stickerSection.join("\n") });
+      }
+
+      if (attachmentSection) {
+        components.push({ type: ComponentType.TextDisplay, content: attachmentSection.join("\n") });
       }
 
       components.push({ type: ComponentType.TextDisplay, content: buildChannelLine(message.channelId, channelName, "삭제된 메시지 채널") });

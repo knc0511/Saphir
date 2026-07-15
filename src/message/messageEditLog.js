@@ -1,23 +1,12 @@
 ﻿const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-api-types/v10");
-const { getGuildSettings } = require("../storage");
+const { getGuildSettings } = require("../infrastructure/storage");
 const { isAutomationMessage } = require("../utils/logGuards");
 
-function formatItems(attachments, stickers) {
-  const items = [];
+const { buildCustomEmojiPreviewComponent } = require("./media/emojiUtils");
+const { extractAttachments, formatAttachmentSection } = require("./media/fileUtils");
+const { extractStickers, resolveStickerDetails, formatStickerSection } = require("./media/stickerUtils");
 
-  if (stickers?.size) {
-    items.push(...stickers.map((sticker) => {
-      const name = "sticker-" + (sticker?.name ?? "알 수 없음");
-      return sticker?.url ? `[${name}](<${sticker.url}>)` : name;
-    }));
-  }
-
-  if (attachments?.size) {
-    items.push(...attachments.map((attachment) => `[${attachment.name}](<${attachment.url}>)`));
-  }
-
-  return items;
-}
+const MAX_MESSAGE_CONTENT_LENGTH = 500;
 
 function buildUserLine(userId) {
   return [`**수정된 메시지 작성자**`, `> <@${userId}> **(ID: ${userId})**`].join("\n");
@@ -27,9 +16,23 @@ function buildChannelLine(channelId, channelName) {
   return [`**수정된 메시지 채널**`, `> <#${channelId}> **(ID: ${channelId})**`, `> 채널 명칭 - \`${channelName}\``].join("\n");
 }
 
-function buildMediaLine(title, items) {
-  if (!items.length) return null;
-  return [`**${title}**`, `> ${items.join(" / ")}`].join("\n");
+function escapeMarkdownText(text) {
+  return String(text)
+    .replace(/`/g, "ˋ")
+    .replace(/~/g, "〜")
+    .replace(/\|/g, "｜")
+    .replace(/\r\n|\r|\n/g, " ");
+}
+
+function formatMessageContent(content) {
+  const normalized = escapeMarkdownText(content).trim();
+  if (!normalized) return "";
+
+  if (normalized.length <= MAX_MESSAGE_CONTENT_LENGTH) {
+    return normalized;
+  }
+
+  return `${normalized.slice(0, MAX_MESSAGE_CONTENT_LENGTH - 1)}…`;
 }
 
 async function resolveMessageData(message) {
@@ -65,13 +68,29 @@ module.exports = function registerMessageEditLog(client) {
         return;
       }
 
-      const beforeContent = before?.content?.trim() ?? "";
-      const afterContent = after?.content?.trim() ?? "";
+      const beforeContent = formatMessageContent(before?.content);
+      const afterContent = formatMessageContent(after?.content);
       const contentChanged = beforeContent !== afterContent;
 
-      const beforeMedia = formatItems(before?.attachments, before?.stickers);
-      const afterMedia = formatItems(after?.attachments, after?.stickers);
+      const beforeCustomEmojiSection = buildCustomEmojiPreviewComponent(before?.content);
+      const afterCustomEmojiSection = buildCustomEmojiPreviewComponent(after?.content);
+      const beforeCustomEmojiSectionKey = beforeCustomEmojiSection ? JSON.stringify(beforeCustomEmojiSection) : null;
+      const afterCustomEmojiSectionKey = afterCustomEmojiSection ? JSON.stringify(afterCustomEmojiSection) : null;
+      const beforeStickers = await resolveStickerDetails(newMessage.guild, extractStickers(before));
+      const afterStickers = await resolveStickerDetails(newMessage.guild, extractStickers(after));
+      const beforeMedia = [
+        ...(formatStickerSection(beforeStickers) ?? []),
+        ...(formatAttachmentSection(extractAttachments(before)) ?? []),
+      ];
+      const afterMedia = [
+        ...(formatStickerSection(afterStickers) ?? []),
+        ...(formatAttachmentSection(extractAttachments(after)) ?? []),
+      ];
       const mediaChanged = beforeMedia.join("|") !== afterMedia.join("|");
+
+      if (!contentChanged && !mediaChanged) {
+        return;
+      }
 
       const components = [
         { type: ComponentType.TextDisplay, content: "## 메시지가 수정되었어요" },
@@ -96,16 +115,21 @@ module.exports = function registerMessageEditLog(client) {
         }
       }
 
-      if (mediaChanged) {
-        const beforeMediaLine = buildMediaLine("수정 전 첨부파일", beforeMedia);
-        const afterMediaLine = buildMediaLine("수정 후 첨부파일", afterMedia);
+      if (beforeCustomEmojiSection) {
+        components.push(beforeCustomEmojiSection);
+      }
 
-        if (beforeMediaLine) {
-          components.push({ type: ComponentType.TextDisplay, content: beforeMediaLine });
+      if (afterCustomEmojiSection && afterCustomEmojiSectionKey !== beforeCustomEmojiSectionKey) {
+        components.push(afterCustomEmojiSection);
+      }
+
+      if (mediaChanged) {
+        if (beforeMedia.length) {
+          components.push({ type: ComponentType.TextDisplay, content: [`**수정 전 미디어**`, `> ${beforeMedia.join("\n> ")}`].join("\n") });
         }
 
-        if (afterMediaLine) {
-          components.push({ type: ComponentType.TextDisplay, content: afterMediaLine });
+        if (afterMedia.length) {
+          components.push({ type: ComponentType.TextDisplay, content: [`**수정 후 미디어**`, `> ${afterMedia.join("\n> ")}`].join("\n") });
         }
       }
 

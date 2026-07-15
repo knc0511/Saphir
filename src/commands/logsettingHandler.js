@@ -1,14 +1,11 @@
-﻿const {
+const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  ChannelType,
-  PermissionFlagsBits,
-  SlashCommandBuilder,
   StringSelectMenuBuilder,
 } = require("discord.js");
 const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-api-types/v10");
-const { getGuildSettings, setGuildSettings, setSelectedLogType } = require("../storage");
+const { getGuildSettings, setGuildSettings, setSelectedLogType } = require("../infrastructure/storage");
 
 const DEFAULT_SETTINGS = {
   VOICE_LOG_CHANNEL_ID: null,
@@ -27,17 +24,6 @@ const DEFAULT_SETTINGS = {
 function getDefaultSettings() {
   return { ...DEFAULT_SETTINGS };
 }
-const commandData = new SlashCommandBuilder()
-  .setName("로그설정")
-  .setDescription("로그 종류별 채널과 활성 여부를 설정합니다.")
-  .addChannelOption((option) =>
-    option
-      .setName("channel")
-      .setDescription("선택한 로그 종류를 연결할 텍스트 채널을 선택하세요. 비우면 현재 채널을 사용합니다.")
-      .addChannelTypes(ChannelType.GuildText)
-      .setRequired(false),
-  )
-  .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
 
 function getSelectedLabel(selectedLogType) {
   if (selectedLogType === "message_delete") return "메시지 삭제 로그";
@@ -151,13 +137,11 @@ function buildPanel(settings, contextChannelId) {
 
 async function registerLogSettingCommand(client) {
   if (!client.application) return;
-  await client.application.commands.set([commandData.toJSON()]);
-  console.log("logsetting 명령어를 등록했습니다.");
+  console.log("◇ logsetting 명령어를 등록했습니다.");
 }
 
 async function handleLogSetting(interaction) {
   const current = (await getGuildSettings(interaction.guildId)) ?? getDefaultSettings();
-
   const channelId = interaction.options.getChannel("channel")?.id ?? interaction.channelId;
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   await interaction.editReply(await buildPanel(current, channelId));
@@ -165,7 +149,6 @@ async function handleLogSetting(interaction) {
 
 async function handleLogSettingComponent(interaction) {
   const current = (await getGuildSettings(interaction.guildId)) ?? getDefaultSettings();
-
   const contextChannelId = getContextChannelId(interaction);
 
   if (interaction.customId.startsWith("logsetting_select")) {
@@ -215,9 +198,8 @@ async function handleLogSettingComponent(interaction) {
 }
 
 module.exports = {
-  commandData,
+  commandData: require("./logsettingCommand").commandData,
   registerLogSettingCommand,
   handleLogSetting,
   handleLogSettingComponent,
 };
-

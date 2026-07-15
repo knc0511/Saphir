@@ -1,4 +1,4 @@
-﻿const registerVoiceJoinLog = require("../voiceLog/voiceJoinLog");
+const registerVoiceJoinLog = require("../voiceLog/voiceJoinLog");
 const registerVoiceLeaveLog = require("../voiceLog/voiceLeaveLog");
 const registerVoiceMoveLog = require("../voiceLog/voiceMoveLog");
 const registerVoiceTempCreateLog = require("../voiceTemp/voiceTempCreate");
@@ -9,7 +9,7 @@ const registerMessageEditLog = require("../message/messageEditLog");
 const registerReactionAddLog = require("../reaction/reactionAddLog");
 const registerReactionRemoveLog = require("../reaction/reactionRemoveLog");
 
-function registerFeatureHandlers(client) {
+function registerEventHandlers(client) {
   registerVoiceJoinLog(client);
   registerVoiceLeaveLog(client);
   registerVoiceMoveLog(client);
@@ -22,4 +22,4 @@ function registerFeatureHandlers(client) {
   registerReactionRemoveLog(client);
 }
 
-module.exports = { registerFeatureHandlers };
+module.exports = { registerEventHandlers };

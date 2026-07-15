@@ -1,5 +1,5 @@
 const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-api-types/v10");
-const { getGuildSettings } = require("../storage");
+const { getGuildSettings } = require("../infrastructure/storage");
 
 function buildUserLine(userId, label) {
   return [`**${label}**`, `> <@${userId}> **(ID: ${userId})**`].join("\n");
