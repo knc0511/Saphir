@@ -15,7 +15,8 @@ const routeInteraction = createInteractionRouter();
 
 client.once(Events.ClientReady, async (readyClient) => {
   const botName = readyClient.user.tag.split("#")[0];
-  console.log(`${botName}에 로그인했습니다.`);
+  console.log(`◇ ${botName}에 로그인했습니다.`);
+  console.log("────────── ◆ ──────────");
   applyIdlePresence(readyClient);
 
   try {

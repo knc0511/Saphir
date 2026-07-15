@@ -1,25 +1,9 @@
 ﻿const { AuditLogEvent, ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord.js");
 const { getGuildSettings } = require("../storage");
 const { isAutomationMessage } = require("../utils/logGuards");
-
-function formatMediaSection(attachments, stickers) {
-  const items = [];
-
-  if (stickers?.size) {
-    items.push(...stickers.map((sticker) => {
-      const stickerName = "sticker-" + (sticker?.name ?? "알 수 없음");
-      const stickerUrl = sticker?.url ?? "";
-      return stickerUrl ? "[" + stickerName + "](<" + stickerUrl + ">)" : stickerName;
-    }));
-  }
-
-  if (attachments?.size) {
-    items.push(...attachments.map((attachment) => "[" + attachment.name + "](<" + attachment.url + ">)"));
-  }
-
-  if (items.length === 0) return null;
-  return ["**첨부파일 " + items.length + "개**", "> " + items.join(" / ")];
-}
+const { buildCustomEmojiPreviewComponent } = require("../lib/emojiPreview2");
+const { extractAttachments, formatAttachmentSection } = require("../lib/fileUtils");
+const { extractStickers, resolveStickerDetails, formatStickerSection } = require("../lib/stickerUtils");
 
 function buildUserLine(userId, label, deleteExecutor) {
   return [
@@ -71,7 +55,9 @@ module.exports = function registerMessageDeleteLog(client) {
       const postedAt = message.createdTimestamp ? Math.floor(message.createdTimestamp / 1000) : null;
       const deletedAt = Math.floor(Date.now() / 1000);
       const content = message.content?.trim();
-      const mediaSection = formatMediaSection(message.attachments, message.stickers);
+      const customEmojiSection = buildCustomEmojiPreviewComponent(content);
+      const stickerSection = formatStickerSection(await resolveStickerDetails(message.guild, extractStickers(message)));
+      const attachmentSection = formatAttachmentSection(extractAttachments(message));
 
       const timeLines = [
         postedAt ? `-# 메시지 전송 시각 - <t:${postedAt}:F> | <t:${postedAt}:T>` : null,
@@ -92,8 +78,16 @@ module.exports = function registerMessageDeleteLog(client) {
         });
       }
 
-      if (mediaSection) {
-        components.push({ type: ComponentType.TextDisplay, content: mediaSection.join("\n") });
+      if (customEmojiSection) {
+        components.push(customEmojiSection);
+      }
+
+      if (stickerSection) {
+        components.push({ type: ComponentType.TextDisplay, content: stickerSection.join("\n") });
+      }
+
+      if (attachmentSection) {
+        components.push({ type: ComponentType.TextDisplay, content: attachmentSection.join("\n") });
       }
 
       components.push({ type: ComponentType.TextDisplay, content: buildChannelLine(message.channelId, channelName, "삭제된 메시지 채널") });

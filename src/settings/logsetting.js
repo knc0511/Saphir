@@ -152,7 +152,7 @@ function buildPanel(settings, contextChannelId) {
 async function registerLogSettingCommand(client) {
   if (!client.application) return;
   await client.application.commands.set([commandData.toJSON()]);
-  console.log("logsetting 명령어를 등록했습니다.");
+  console.log("◇ logsetting 명령어를 등록했습니다.");
 }
 
 async function handleLogSetting(interaction) {
