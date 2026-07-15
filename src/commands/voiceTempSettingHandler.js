@@ -129,6 +129,7 @@ function buildPanel(settings, contextChannelId) {
         components: [
           { type: ComponentType.TextDisplay, content: "## 임시통화방설정" },
           { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
+          { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
           {
             type: ComponentType.TextDisplay,
             content: [
