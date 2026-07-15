@@ -1,10 +1,7 @@
 ﻿const { AuditLogEvent, ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord.js");
 const { getGuildSettings } = require("../storage");
 const { isAutomationMessage } = require("../utils/logGuards");
-const { buildCustomEmojiPreviewComponent } = require("../lib/emojiPreview2");
-const { extractAttachments, formatAttachmentSection } = require("../lib/fileUtils");
-const { extractStickers, resolveStickerDetails, formatStickerSection } = require("../lib/stickerUtils");
-
+const { formatCustomEmojiLinks, formatAttachmentLinks, formatStickerLinks } = require("../lib/mediaLinks3");
 function buildUserLine(userId, label, deleteExecutor) {
   return [
     `**${label}**`,
@@ -55,9 +52,9 @@ module.exports = function registerMessageDeleteLog(client) {
       const postedAt = message.createdTimestamp ? Math.floor(message.createdTimestamp / 1000) : null;
       const deletedAt = Math.floor(Date.now() / 1000);
       const content = message.content?.trim();
-      const customEmojiSection = buildCustomEmojiPreviewComponent(content);
-      const stickerSection = formatStickerSection(await resolveStickerDetails(message.guild, extractStickers(message)));
-      const attachmentSection = formatAttachmentSection(extractAttachments(message));
+      const customEmojiSection = formatCustomEmojiLinks(content);
+      const stickerSection = await formatStickerLinks(message, message.guild);
+      const attachmentSection = formatAttachmentLinks(message);
 
       const timeLines = [
         postedAt ? `-# 메시지 전송 시각 - <t:${postedAt}:F> | <t:${postedAt}:T>` : null,
@@ -79,7 +76,7 @@ module.exports = function registerMessageDeleteLog(client) {
       }
 
       if (customEmojiSection) {
-        components.push(customEmojiSection);
+        components.push({ type: ComponentType.TextDisplay, content: customEmojiSection.join("\n") });
       }
 
       if (stickerSection) {
