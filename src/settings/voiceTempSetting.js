@@ -106,7 +106,7 @@ function formatTriggerList(settings) {
     .map(([channelId]) => formatChannelMention(channelId));
 
   if (!enabledChannels.length) return "없음";
-  return enabledChannels.join(", ");
+  return enabledChannels.map((channel) => `> ${channel}`).join("\n");
 }
 
 function formatCreatedChannelSummary(settings) {
@@ -135,14 +135,12 @@ function buildPanel(settings, contextChannelId) {
           {
             type: ComponentType.TextDisplay,
             content: [
-              `현재 설정된 채널: ${formatChannelMention(contextChannelId)}`,
+              `### 현재 설정된 채널: ${formatChannelMention(contextChannelId)}`,
               `선택 채널 상태: ${formatCurrentStatus(enabled)}`,
               `활성화된 트리거 채널 수: ${enabledCount}개`,
-              `활성화된 트리거 채널: ${formatTriggerList(settings)}`,
               `현재 생성된 임시통화방 수: ${formatCreatedChannelSummary(settings)}`,
               "",
-              "-# 이 채널에 입장하면 새 임시통화방이 생성되고 자동으로 이동합니다.",
-              "-# 생성된 임시통화방이 비면 자동으로 삭제됩니다.",
+              `활성화된 트리거 채널\n${formatTriggerList(settings)}`,
             ].join("\n"),
           },
           { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
@@ -193,3 +191,9 @@ module.exports = {
   isTempTriggerChannel,
   isCreatedTempChannel,
 };
+
+
+
+
+
+
