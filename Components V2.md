@@ -1,6 +1,6 @@
-아래 ASCII는 Discord 클라이언트에서 보이는 형태를 단순화한 것입니다. 실제 화면에서는 테마, 모바일/PC, Discord UI 버전에 따라 크기와 간격이 달라집니다.
+# Components V2 예시 코드와 비주얼 ASCII
 
-# 1. `TextDisplayBuilder`
+## 1. `TextDisplayBuilder`
 
 ```js
 const text = new TextDisplayBuilder()
@@ -31,7 +31,7 @@ await interaction.reply({
 
 ---
 
-# 2. `ButtonBuilder` + `ActionRowBuilder`
+## 2. `ButtonBuilder` + `ActionRowBuilder`
 
 ```js
 const row = new ActionRowBuilder()
@@ -77,7 +77,7 @@ ButtonStyle.Premium    [ 프리미엄 버튼 ]
 
 ---
 
-# 3. 버튼 전체 문법
+## 3. 버튼 전체 문법
 
 ```js
 const button = new ButtonBuilder()
@@ -128,7 +128,7 @@ const button = new ButtonBuilder()
 
 ---
 
-# 4. 버튼 5개를 한 행에 배치
+## 4. 버튼 5개를 한 행에 배치
 
 ```js
 const row = new ActionRowBuilder()
@@ -170,7 +170,7 @@ const row = new ActionRowBuilder()
 
 ---
 
-# 5. `StringSelectMenuBuilder`
+## 5. `StringSelectMenuBuilder`
 
 ```js
 const selectMenu = new StringSelectMenuBuilder()
@@ -245,7 +245,7 @@ new StringSelectMenuOptionBuilder()
 
 ---
 
-# 6. 다중 선택 메뉴
+## 6. 다중 선택 메뉴
 
 ```js
 const selectMenu = new StringSelectMenuBuilder()
@@ -272,7 +272,7 @@ const selectMenu = new StringSelectMenuBuilder()
 
 ---
 
-# 7. `UserSelectMenuBuilder`
+## 7. `UserSelectMenuBuilder`
 
 ```js
 const userSelect = new UserSelectMenuBuilder()
@@ -304,7 +304,7 @@ const row = new ActionRowBuilder().addComponents(userSelect);
 
 ---
 
-# 8. `RoleSelectMenuBuilder`
+## 8. `RoleSelectMenuBuilder`
 
 ```js
 const roleSelect = new RoleSelectMenuBuilder()
@@ -335,7 +335,7 @@ const row = new ActionRowBuilder().addComponents(roleSelect);
 
 ---
 
-# 9. `ChannelSelectMenuBuilder`
+## 9. `ChannelSelectMenuBuilder`
 
 ```js
 const channelSelect = new ChannelSelectMenuBuilder()
@@ -369,7 +369,7 @@ const row = new ActionRowBuilder().addComponents(channelSelect);
 
 ---
 
-# 10. `MentionableSelectMenuBuilder`
+## 10. `MentionableSelectMenuBuilder`
 
 사용자와 역할을 모두 선택할 수 있습니다.
 
@@ -404,7 +404,7 @@ const row = new ActionRowBuilder()
 
 ---
 
-# 11. `SeparatorBuilder`
+## 11. `SeparatorBuilder`
 
 ```js
 const separator = new SeparatorBuilder()
@@ -462,7 +462,7 @@ const separator = new SeparatorBuilder()
 
 ---
 
-# 12. `SectionBuilder` + 버튼 액세서리
+## 12. `SectionBuilder` + 버튼 액세서리
 
 `SectionBuilder`는 왼쪽에 텍스트, 오른쪽에 버튼 또는 썸네일을 배치합니다.
 
@@ -522,7 +522,7 @@ const section = new SectionBuilder()
 
 ---
 
-# 13. `SectionBuilder` + `ThumbnailBuilder`
+## 13. `SectionBuilder` + `ThumbnailBuilder`
 
 ```js
 const thumbnail = new ThumbnailBuilder()
@@ -572,7 +572,7 @@ const thumbnail = new ThumbnailBuilder()
 
 ---
 
-# 14. `ContainerBuilder`
+## 14. `ContainerBuilder`
 
 `ContainerBuilder`는 여러 컴포넌트를 하나의 박스 안에 묶습니다.
 
@@ -619,7 +619,7 @@ await interaction.reply({
 
 ---
 
-# 15. `ContainerBuilder` 안에 버튼 넣기
+## 15. `ContainerBuilder` 안에 버튼 넣기
 
 ```js
 const container = new ContainerBuilder()
@@ -657,7 +657,7 @@ const container = new ContainerBuilder()
 
 ---
 
-# 16. `ContainerBuilder` 안에 선택 메뉴 넣기
+## 16. `ContainerBuilder` 안에 선택 메뉴 넣기
 
 ```js
 const container = new ContainerBuilder()
@@ -700,7 +700,7 @@ const container = new ContainerBuilder()
 
 ---
 
-# 17. `MediaGalleryBuilder`
+## 17. `MediaGalleryBuilder`
 
 여러 이미지를 갤러리 형태로 표시합니다.
 
@@ -751,7 +751,7 @@ await interaction.reply({
 
 ---
 
-# 18. 갤러리 이미지 스포일러
+## 18. 갤러리 이미지 스포일러
 
 ```js
 const item = new MediaGalleryItemBuilder()
@@ -771,7 +771,7 @@ const item = new MediaGalleryItemBuilder()
 
 ---
 
-# 19. 첨부 파일 이미지 사용
+## 19. 첨부 파일 이미지 사용
 
 로컬 파일을 첨부하고 컴포넌트에서 참조할 수 있습니다.
 
@@ -822,7 +822,7 @@ attachment://profile.png
 
 ---
 
-# 20. `FileBuilder`
+## 20. `FileBuilder`
 
 다운로드 가능한 첨부 파일을 메시지 안에 표시합니다.
 
@@ -874,7 +874,7 @@ const fileComponent = new FileBuilder()
 
 ---
 
-# 21. 완성형 서버 안내 메시지
+## 21. 완성형 서버 안내 메시지
 
 ```js
 const headerSection = new SectionBuilder()
@@ -956,7 +956,7 @@ await interaction.reply({
 
 ---
 
-# 22. 상품 카드 예제
+## 22. 상품 카드 예제
 
 ```js
 const productSection = new SectionBuilder()
@@ -1011,7 +1011,7 @@ const container = new ContainerBuilder()
 
 ---
 
-# 23. 상태 대시보드 예제
+## 23. 상태 대시보드 예제
 
 ```js
 const container = new ContainerBuilder()
@@ -1053,7 +1053,7 @@ const container = new ContainerBuilder()
 
 ---
 
-# 24. 페이지네이션 예제
+## 24. 페이지네이션 예제
 
 ```js
 const navigationRow = new ActionRowBuilder()
@@ -1113,7 +1113,7 @@ await interaction.reply({
 
 ---
 
-# 25. 버튼 클릭 후 메시지 변경
+## 25. 버튼 클릭 후 메시지 변경
 
 초기 화면:
 
@@ -1161,7 +1161,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
 ---
 
-# 26. 선택 메뉴 처리 후 화면 변경
+## 26. 선택 메뉴 처리 후 화면 변경
 
 ```js
 client.on(Events.InteractionCreate, async interaction => {
@@ -1198,7 +1198,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
 ---
 
-# 27. Ephemeral Components V2
+## 27. Ephemeral Components V2
 
 ```js
 await interaction.reply({
@@ -1229,7 +1229,7 @@ IsComponentsV2 | Ephemeral
 
 ---
 
-# 28. 전체 레이아웃 관계
+## 28. 전체 레이아웃 관계
 
 ```text
 Message
@@ -1288,7 +1288,7 @@ ActionRow 2
 
 ---
 
-# 29. 실전 종합 예제
+## 29. 실전 종합 예제
 
 ```js
 const header = new SectionBuilder()
@@ -1396,7 +1396,7 @@ await interaction.reply({
 ╚══════════════════════════════════════════════════════╝
 ```
 
-# 핵심 배치 규칙 요약
+## 핵심 배치 규칙 요약
 
 ```text
 TextDisplay

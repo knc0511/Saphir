@@ -1,5 +1,5 @@
 ﻿const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-api-types/v10");
-const { getGuildSettings } = require("../storage");
+const { getGuildSettings } = require("../infrastructure/storage");
 const { isAutomationVoiceState } = require("../utils/logGuards");
 
 module.exports = function registerVoiceMoveLog(client) {

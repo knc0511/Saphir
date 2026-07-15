@@ -1,6 +1,6 @@
-const { buildCustomEmojiUrl, extractCustomEmojis } = require("./emojiUtils");
-const { extractAttachments } = require("./fileUtils");
-const { extractStickers, resolveStickerDetails } = require("./stickerUtils");
+const { buildCustomEmojiUrl, extractCustomEmojis } = require("../message/media/emojiUtils");
+const { extractAttachments, formatAttachmentSection } = require("../message/media/fileUtils");
+const { extractStickers, resolveStickerDetails, formatStickerSection } = require("../message/media/stickerUtils");
 
 function formatLinkedListSection(title, items) {
   if (!items.length) return null;
@@ -14,9 +14,7 @@ function formatCustomEmojiLinks(content) {
   const links = emojis.map((emoji) => {
     const url = buildCustomEmojiUrl(emoji);
     const stateLabel = emoji.animated ? "동적" : "정적";
-    const label = `:${emoji.name}:`;
-    const linkText = `${emoji.name} - ${stateLabel}`;
-    return url ? `${label} -> [${linkText}](${url})` : `${label} -> ${linkText}`;
+    return `:${emoji.name}: -> [${emoji.name} - ${stateLabel}](${url})`;
   });
 
   return formatLinkedListSection("커스텀 이모지", links);
@@ -27,7 +25,7 @@ function formatAttachmentLinks(message) {
   if (!attachments.length) return null;
 
   const links = attachments.map((attachment) => {
-    const label = attachment.name ?? "알 수 없음";
+    const label = attachment.name ?? "이름 없음";
     return attachment.url ? `[${label}](${attachment.url})` : label;
   });
 
@@ -39,17 +37,11 @@ async function formatStickerLinks(message, guild) {
   if (!stickers.length) return null;
 
   const links = stickers.map((sticker) => {
-    const label = sticker.name ?? "알 수 없음";
-    const description = sticker.description ? ` - ${sticker.description}` : "";
-    const text = `${label}${description}`;
-    return sticker.url ? `[${text}](${sticker.url})` : text;
+    const label = sticker.name ?? "이름 없음";
+    return sticker.url ? `[${label}](${sticker.url})` : label;
   });
 
   return formatLinkedListSection("스티커", links);
 }
 
-module.exports = {
-  formatCustomEmojiLinks,
-  formatAttachmentLinks,
-  formatStickerLinks,
-};
+module.exports = { formatCustomEmojiLinks, formatAttachmentLinks, formatStickerLinks };

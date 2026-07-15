@@ -1,28 +1,19 @@
-﻿const fs = require("fs/promises");
+const fs = require("fs/promises");
 const path = require("path");
-const {
-  ButtonBuilder,
-  ButtonStyle,
-  ChannelType,
-  PermissionFlagsBits,
-  SlashCommandBuilder,
-} = require("discord.js");
+const { ButtonBuilder, ButtonStyle } = require("discord.js");
 const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-api-types/v10");
 
-const DATA_FILE = path.join(__dirname, "..", "data", "voiceTempSettings.json");
+const RAILRA_ROOT_DIR = process.env.RAILRA_ROOT_DIR ?? path.join(__dirname, "..", "..");
+const DATA_FILE = path.join(RAILRA_ROOT_DIR, "data", "voiceTempSettings.json");
 const DEFAULT_DATA = { guilds: {} };
 
-const commandData = new SlashCommandBuilder()
-  .setName("임시통화방설정")
-  .setDescription("임시통화방설정 채널별 활성화를 설정합니다.")
-  .addChannelOption((option) =>
-    option
-      .setName("channel")
-      .setDescription("설정할 채널을 선택하세요.")
-      .addChannelTypes(ChannelType.GuildVoice)
-      .setRequired(true),
-  )
-  .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
+let writeQueue = Promise.resolve();
+
+function withWriteLock(operation) {
+  const next = writeQueue.then(operation, operation);
+  writeQueue = next.catch(() => {});
+  return next;
+}
 
 async function readData() {
   try {
@@ -50,38 +41,44 @@ async function getVoiceTempSettings(guildId) {
 }
 
 async function setVoiceTempChannel(guildId, channelId, enabled) {
-  const data = await readData();
-  data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {}, VOICE_TEMP_CREATED_CHANNEL_IDS: [] };
-  data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
-  data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
-  data.guilds[guildId].VOICE_TEMP_CHANNELS[channelId] = Boolean(enabled);
-  await writeData(data);
-  return data.guilds[guildId];
+  return withWriteLock(async () => {
+    const data = await readData();
+    data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {}, VOICE_TEMP_CREATED_CHANNEL_IDS: [] };
+    data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
+    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
+    data.guilds[guildId].VOICE_TEMP_CHANNELS[channelId] = Boolean(enabled);
+    await writeData(data);
+    return data.guilds[guildId];
+  });
 }
 
 async function addCreatedTempChannel(guildId, channelId) {
-  const data = await readData();
-  data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {}, VOICE_TEMP_CREATED_CHANNEL_IDS: [] };
-  data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
-  data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
+  return withWriteLock(async () => {
+    const data = await readData();
+    data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {}, VOICE_TEMP_CREATED_CHANNEL_IDS: [] };
+    data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
+    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
 
-  if (!data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.includes(channelId)) {
-    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.push(channelId);
-    await writeData(data);
-  }
+    if (!data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.includes(channelId)) {
+      data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.push(channelId);
+      await writeData(data);
+    }
 
-  return data.guilds[guildId];
+    return data.guilds[guildId];
+  });
 }
 
 async function removeCreatedTempChannel(guildId, channelId) {
-  const data = await readData();
-  data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {}, VOICE_TEMP_CREATED_CHANNEL_IDS: [] };
-  data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
-  data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
+  return withWriteLock(async () => {
+    const data = await readData();
+    data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {}, VOICE_TEMP_CREATED_CHANNEL_IDS: [] };
+    data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
+    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
 
-  data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS = data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.filter((id) => id !== channelId);
-  await writeData(data);
-  return data.guilds[guildId];
+    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS = data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.filter((id) => id !== channelId);
+    await writeData(data);
+    return data.guilds[guildId];
+  });
 }
 
 function isTempTriggerChannel(settings, channelId) {
@@ -161,7 +158,6 @@ function buildPanel(settings, contextChannelId) {
 
 async function registerVoiceTempSettingCommand(client) {
   if (!client.application) return;
-  await client.application.commands.set([commandData.toJSON()]);
   console.log("◇ voicetemp 명령어를 등록했습니다.");
 }
 
@@ -182,7 +178,6 @@ async function handleVoiceTempSettingComponent(interaction) {
 }
 
 module.exports = {
-  commandData,
   registerVoiceTempSettingCommand,
   handleVoiceTempSetting,
   handleVoiceTempSettingComponent,

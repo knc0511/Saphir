@@ -1,9 +1,25 @@
-﻿const { ChannelType, Events, PermissionsBitField } = require("discord.js");
+const { ChannelType, Events, PermissionsBitField } = require("discord.js");
 const {
   getVoiceTempSettings,
   isTempTriggerChannel,
   addCreatedTempChannel,
-} = require("../settings/voiceTempSetting");
+  removeCreatedTempChannel,
+  isCreatedTempChannel,
+} = require("../commands/voiceTempSettingHandler");
+
+const guildLocks = new Map();
+
+function withGuildLock(guildId, operation) {
+  const previous = guildLocks.get(guildId) ?? Promise.resolve();
+  const current = previous.then(operation, operation);
+  const tracked = current.finally(() => {
+    if (guildLocks.get(guildId) === tracked) {
+      guildLocks.delete(guildId);
+    }
+  });
+  guildLocks.set(guildId, tracked.catch(() => {}));
+  return current;
+}
 
 function createTempRoomName() {
   const roomNumber = Math.floor(Math.random() * 1000);
@@ -40,22 +56,60 @@ async function createTempVoiceChannel(guild, sourceChannel, member) {
   });
 }
 
+async function findReusableTempChannel(guild, settings, sourceChannel, guildId) {
+  const candidateIds = settings.VOICE_TEMP_CREATED_CHANNEL_IDS ?? [];
+
+  for (const channelId of candidateIds) {
+    const channel = await guild.channels.fetch(channelId).catch(() => null);
+    if (!channel) {
+      await removeCreatedTempChannel(guildId, channelId).catch(() => {});
+      continue;
+    }
+    if (channel.type !== ChannelType.GuildVoice) continue;
+    if (channel.parentId !== (sourceChannel?.parentId ?? null)) continue;
+    if (channel.members.size > 0) continue;
+    if (!isCreatedTempChannel(settings, channelId)) continue;
+    return channel;
+  }
+
+  return null;
+}
+
 module.exports = function registerVoiceTempCreate(client) {
   client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
+    if (oldState.channelId === newState.channelId) return;
+    if (!newState.guild) return;
+
     try {
-      if (oldState.channelId === newState.channelId) return;
-      if (!newState.guild) return;
+      await withGuildLock(newState.guild.id, async () => {
+        const settings = await getVoiceTempSettings(newState.guild.id);
+        if (!isTempTriggerChannel(settings, newState.channelId)) return;
 
-      const settings = await getVoiceTempSettings(newState.guild.id);
-      if (!isTempTriggerChannel(settings, newState.channelId)) return;
+        const member = newState.member;
+        if (!member || member.user.bot) return;
+        if (!newState.channel) return;
 
-      const member = newState.member;
-      if (!member || member.user.bot) return;
-      if (!newState.channel) return;
+        const reusableChannel = await findReusableTempChannel(newState.guild, settings, newState.channel, newState.guild.id);
+        const tempChannel = reusableChannel ?? (await createTempVoiceChannel(newState.guild, newState.channel, member));
 
-      const tempChannel = await createTempVoiceChannel(newState.guild, newState.channel, member);
-      await addCreatedTempChannel(newState.guild.id, tempChannel.id);
-      await member.voice.setChannel(tempChannel.id, "임시통화방으로 이동");
+        if (!reusableChannel) {
+          try {
+            await addCreatedTempChannel(newState.guild.id, tempChannel.id);
+          } catch (storeError) {
+            await tempChannel.delete("임시통화방 저장 실패로 인한 정리").catch(() => {});
+            throw storeError;
+          }
+        }
+
+        try {
+          await member.voice.setChannel(tempChannel.id, "임시통화방으로 이동");
+        } catch (moveError) {
+          if (!reusableChannel) {
+            await tempChannel.delete("임시통화방 이동 실패로 인한 정리").catch(() => {});
+          }
+          throw moveError;
+        }
+      });
     } catch (error) {
       console.error("voice temp create error:", error);
     }

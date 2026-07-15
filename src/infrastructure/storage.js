@@ -1,7 +1,8 @@
-﻿const fs = require("node:fs/promises");
+const fs = require("node:fs/promises");
 const path = require("node:path");
 
-const DATA_DIR = path.join(__dirname, "data");
+const RAILRA_ROOT_DIR = process.env.RAILRA_ROOT_DIR ?? path.join(__dirname, "..", "..");
+const DATA_DIR = path.join(RAILRA_ROOT_DIR, "data");
 const DATA_FILE = path.join(DATA_DIR, "logsettings.json");
 
 const VALID_SELECTED_LOG_TYPES = new Set([
@@ -30,6 +31,14 @@ const LOG_TYPE_ENABLED_KEYS = {
   voice_rename: "VOICE_RENAME_LOG_ENABLED",
   reaction: "REACTION_LOG_ENABLED",
 };
+
+let writeQueue = Promise.resolve();
+
+function withWriteLock(operation) {
+  const next = writeQueue.then(operation, operation);
+  writeQueue = next.catch(() => {});
+  return next;
+}
 
 async function ensureDataFile() {
   await fs.mkdir(DATA_DIR, { recursive: true });
@@ -121,28 +130,30 @@ async function getGuildSettings(guildId) {
 }
 
 async function setGuildSettings(guildId, patch) {
-  const data = await readAllSettings();
-  const current = data.guilds[guildId] ?? {
-    VOICE_LOG_CHANNEL_ID: null,
-    MESSAGE_DELETE_LOG_CHANNEL_ID: null,
-    MESSAGE_EDIT_LOG_CHANNEL_ID: null,
-    VOICE_RENAME_LOG_CHANNEL_ID: null,
-    REACTION_LOG_CHANNEL_ID: null,
-    VOICE_LOG_ENABLED: false,
-    MESSAGE_DELETE_LOG_ENABLED: false,
-    MESSAGE_EDIT_LOG_ENABLED: false,
-    VOICE_RENAME_LOG_ENABLED: false,
-    REACTION_LOG_ENABLED: false,
-    SELECTED_LOG_TYPE: "join",
-  };
+  return withWriteLock(async () => {
+    const data = await readAllSettings();
+    const current = data.guilds[guildId] ?? {
+      VOICE_LOG_CHANNEL_ID: null,
+      MESSAGE_DELETE_LOG_CHANNEL_ID: null,
+      MESSAGE_EDIT_LOG_CHANNEL_ID: null,
+      VOICE_RENAME_LOG_CHANNEL_ID: null,
+      REACTION_LOG_CHANNEL_ID: null,
+      VOICE_LOG_ENABLED: false,
+      MESSAGE_DELETE_LOG_ENABLED: false,
+      MESSAGE_EDIT_LOG_ENABLED: false,
+      VOICE_RENAME_LOG_ENABLED: false,
+      REACTION_LOG_ENABLED: false,
+      SELECTED_LOG_TYPE: "join",
+    };
 
-  data.guilds[guildId] = normalizeGuildSettings({
-    ...current,
-    ...patch,
+    data.guilds[guildId] = normalizeGuildSettings({
+      ...current,
+      ...patch,
+    });
+
+    await writeAllSettings(data);
+    return data.guilds[guildId];
   });
-
-  await writeAllSettings(data);
-  return data.guilds[guildId];
 }
 
 async function setSelectedLogType(guildId, selectedLogType) {
