@@ -14,7 +14,8 @@ registerFeatureHandlers(client);
 const routeInteraction = createInteractionRouter();
 
 client.once(Events.ClientReady, async (readyClient) => {
-  console.log(`RailRa에 로그인했습니다. ${readyClient.user.tag}`);
+  const botName = readyClient.user.tag.split("#")[0];
+  console.log(`${botName}에 로그인했습니다.`);
   applyIdlePresence(readyClient);
 
   try {
