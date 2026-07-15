@@ -1,4 +1,4 @@
-const { ChannelType, Events, PermissionsBitField } = require("discord.js");
+﻿const { ChannelType, Events, PermissionsBitField } = require("discord.js");
 const {
   getVoiceTempSettings,
   isTempTriggerChannel,
@@ -37,7 +37,11 @@ async function createTempVoiceChannel(guild, sourceChannel, member) {
     permissionOverwrites: [
       {
         id: guild.roles.everyone.id,
-        allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.Connect],
+        allow: [
+          PermissionsBitField.Flags.ViewChannel,
+          PermissionsBitField.Flags.Connect,
+          PermissionsBitField.Flags.ManageChannels,
+        ],
       },
       {
         id: member.id,
