@@ -1,6 +1,6 @@
-const { buildCustomEmojiUrl, extractCustomEmojis } = require("../message/media/emojiUtils");
-const { extractAttachments, formatAttachmentSection } = require("../message/media/fileUtils");
-const { extractStickers, resolveStickerDetails, formatStickerSection } = require("../message/media/stickerUtils");
+const { buildCustomEmojiUrl, extractCustomEmojis } = require("./emojiUtils");
+const { extractAttachments, formatAttachmentSection } = require("./fileUtils");
+const { extractStickers, resolveStickerDetails, formatStickerSection } = require("./stickerUtils");
 
 function formatLinkedListSection(title, items) {
   if (!items.length) return null;
