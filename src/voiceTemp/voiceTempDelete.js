@@ -1,4 +1,4 @@
-﻿const { Events } = require("discord.js");
+﻿const { ChannelType, Events } = require("discord.js");
 const {
   getVoiceTempSettings,
   isCreatedTempChannel,
@@ -25,3 +25,4 @@ module.exports = function registerVoiceTempDelete(client) {
     }
   });
 };
+
