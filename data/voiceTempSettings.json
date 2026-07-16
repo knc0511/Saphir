@@ -11,7 +11,9 @@
       "VOICE_TEMP_CHANNELS": {
         "1527111037248209117": true
       },
-      "VOICE_TEMP_CREATED_CHANNEL_IDS": []
+      "VOICE_TEMP_CREATED_CHANNEL_IDS": [
+        "1527114840521310300"
+      ]
     }
   }
 }
