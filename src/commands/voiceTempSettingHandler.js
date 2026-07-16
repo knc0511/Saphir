@@ -1,4 +1,4 @@
-const fs = require("fs/promises");
+﻿const fs = require("fs/promises");
 const path = require("path");
 const { ButtonBuilder, ButtonStyle } = require("discord.js");
 const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-api-types/v10");
@@ -118,8 +118,6 @@ function getContextChannelId(interaction, fallback = null) {
 
 function buildPanel(settings, contextChannelId) {
   const enabled = Boolean(settings.VOICE_TEMP_CHANNELS?.[contextChannelId]);
-  const enabledCount = Object.values(settings.VOICE_TEMP_CHANNELS ?? {}).filter(Boolean).length;
-
   return {
     flags: MessageFlags.IsComponentsV2,
     components: [
@@ -135,8 +133,7 @@ function buildPanel(settings, contextChannelId) {
             content: [
               `### 현재 설정된 채널: ${formatChannelMention(contextChannelId)}`,
               `선택 채널 상태: ${formatCurrentStatus(enabled)}`,
-              `활성화된 트리거 채널 수: ${enabledCount}개`,
-              `현재 생성된 임시통화방 수: ${formatCreatedChannelSummary(settings)}`,
+             `현재 생성된 임시통화방 수: ${formatCreatedChannelSummary(settings)}`,
               "",
               `활성화된 트리거 채널\n${formatTriggerList(settings)}`,
             ].join("\n"),
@@ -162,7 +159,7 @@ async function registerVoiceTempSettingCommand(client) {
 
 async function handleVoiceTempSetting(interaction) {
   const current = await getVoiceTempSettings(interaction.guildId);
-  const channelId = interaction.options.getChannel("channel")?.id ?? interaction.channelId;
+  const channelId = interaction.options.getChannel("채널")?.id ?? interaction.channelId;
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   await interaction.editReply(await buildPanel(current, channelId));
 }
@@ -187,6 +184,8 @@ module.exports = {
   isTempTriggerChannel,
   isCreatedTempChannel,
 };
+
+
 
 
 
