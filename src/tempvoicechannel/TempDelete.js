@@ -1,4 +1,4 @@
-const fs = require("node:fs/promises");
+﻿const fs = require("node:fs/promises");
 const {
   getVoiceTempSettings,
   isTempChannelDisabled,
@@ -16,10 +16,24 @@ function isMissingChannelError(error) {
   return error?.code === 10003 || error?.rawError?.code === 10003;
 }
 
+function isVoiceLeave(oldState, newState) {
+  return Boolean(oldState.channelId) && !newState.channelId;
+}
+
+function isVoiceMove(oldState, newState) {
+  return Boolean(oldState.channelId) && Boolean(newState.channelId) && oldState.channelId !== newState.channelId;
+}
+
 module.exports = function registerVoiceTempDelete(client) {
   client.on("voiceStateUpdate", async (oldState, newState) => {
     try {
-      if (!oldState.channelId || newState.channelId || isAutomationVoiceState(oldState.member)) return;
+      if (isAutomationVoiceState(oldState.member)) return;
+      if (!oldState.guild || !oldState.channelId) return;
+
+      const leftTempByExit = isVoiceLeave(oldState, newState);
+      const leftTempByMove = isVoiceMove(oldState, newState);
+
+      if (!leftTempByExit && !leftTempByMove) return;
 
       const lockKey = `${oldState.guild.id}:${oldState.channelId}`;
       await withChannelLock(lockKey, async () => {

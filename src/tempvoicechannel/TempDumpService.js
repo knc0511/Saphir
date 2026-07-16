@@ -1,4 +1,4 @@
-const fs = require("node:fs/promises");
+﻿const fs = require("node:fs/promises");
 const path = require("node:path");
 const { AttachmentBuilder } = require("discord.js");
 const { getVoiceTempSettings, setTempDumpState } = require("../commands/voiceTempSettingHandler");
@@ -22,6 +22,19 @@ const MAX_ATTACHMENTS_PER_MESSAGE = 10;
 const ATTACHMENT_DOWNLOAD_ATTEMPTS = 3;
 const ATTACHMENT_DOWNLOAD_COOLDOWN_MS = 1000;
 const DUMP_SKIP_REASON_NOT_CONFIGURED = "dump_log_channel_not_configured";
+
+function formatKoreanDateTime(timestamp = Date.now()) {
+  return new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(new Date(timestamp));
+}
 
 function dumpPath(channelId, dumpDir = DUMP_DIR) {
   return path.join(dumpDir, `${channelId}.txt`);
@@ -340,7 +353,7 @@ async function dumpTempChannel(client, guildId, channelId, dumpMeta = {}, depend
         `Channel ID: ${channelId}`,
         `Channel Name: ${channel?.name ?? "알 수 없음"}`,
         `Owner: ${ownerName} (${ownerId ?? "알 수 없음"})`,
-        `Generated At: ${new Date().toISOString()}`,
+        `Generated At: ${formatKoreanDateTime()}`,
         "",
         body,
         "",
@@ -390,3 +403,5 @@ module.exports = {
     uploadDump,
   },
 };
+
+

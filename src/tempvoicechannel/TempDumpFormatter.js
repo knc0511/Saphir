@@ -1,3 +1,16 @@
+﻿function formatKoreanDateTime(timestamp) {
+  return new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(new Date(timestamp));
+}
+
 function formatAttachmentMetadata(message, attachmentDumpMap = new Map()) {
   const downloaded = attachmentDumpMap.get(message.id) ?? [];
   if (downloaded.length) {
@@ -24,7 +37,7 @@ function formatAttachmentMetadata(message, attachmentDumpMap = new Map()) {
 }
 
 function formatMessage(message, attachmentDumpMap = new Map()) {
-  const timestamp = new Date(message.createdTimestamp).toISOString();
+  const timestamp = formatKoreanDateTime(message.createdTimestamp);
   const author = message.author ? `${message.author.tag ?? message.author.username} (${message.author.id})` : "Unknown";
   const content = message.content?.trim() || "(no content)";
   const attachments = formatAttachmentMetadata(message, attachmentDumpMap);
@@ -49,7 +62,7 @@ function formatGroupedMessages(messages, attachmentDumpMap = new Map()) {
       `===== ${author} =====`,
       "",
       ...group.flatMap((message) => [
-        `[${new Date(message.createdTimestamp).toISOString()}]`,
+        `[${formatKoreanDateTime(message.createdTimestamp)}]`,
         formatMessage(message, attachmentDumpMap).split("\n").slice(1).join("\n"),
         "",
       ]),

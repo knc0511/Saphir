@@ -1,4 +1,4 @@
-const { ChannelType } = require("discord.js");
+﻿const { ChannelType } = require("discord.js");
 const {
   getVoiceTempSettings,
   isTempTriggerChannel,
@@ -9,10 +9,24 @@ const {
 } = require("../commands/voiceTempSettingHandler");
 const { isAutomationVoiceState } = require("../utils/eventGuards");
 
+function isVoiceJoin(oldState, newState) {
+  return !oldState.channelId && Boolean(newState.channelId);
+}
+
+function isVoiceMove(oldState, newState) {
+  return Boolean(oldState.channelId) && Boolean(newState.channelId) && oldState.channelId !== newState.channelId;
+}
+
 module.exports = function registerVoiceTempCreate(client) {
   client.on("voiceStateUpdate", async (oldState, newState) => {
     try {
-      if (oldState.channelId || !newState.channelId || isAutomationVoiceState(newState.member)) return;
+      if (isAutomationVoiceState(newState.member)) return;
+      if (!newState.guild || !newState.channelId) return;
+
+      const joinedTriggerByEnter = isVoiceJoin(oldState, newState);
+      const joinedTriggerByMove = isVoiceMove(oldState, newState);
+
+      if (!joinedTriggerByEnter && !joinedTriggerByMove) return;
 
       const lockKey = `${newState.guild.id}:${newState.channelId}`;
       await withChannelLock(lockKey, async () => {
