@@ -57,15 +57,16 @@ module.exports = function registerVoiceTempDelete(client) {
               });
             }
 
+            const dumpSkipped = dumpPathResult?.skipped === true;
             const completed = await getVoiceTempSettings(oldState.guild.id);
             const completedMeta = completed.tempChannels?.[oldState.channelId] ?? null;
-            if (completedMeta?.dump?.state !== "completed") {
+            if (!dumpSkipped && completedMeta?.dump?.state !== "completed") {
               throw new Error("덤프 완료 상태가 확인되지 않았습니다.");
             }
 
             const outputPath = dumpPath(oldState.channelId);
             const savedFile = await fs.stat(outputPath).catch((error) => {
-              if (error?.code === "ENOENT" && completedMeta?.dump?.state === "completed") return null;
+              if (error?.code === "ENOENT" && (dumpSkipped || completedMeta?.dump?.state === "completed")) return null;
               throw error;
             });
             if (savedFile && (!savedFile.isFile() || savedFile.size === 0)) {
