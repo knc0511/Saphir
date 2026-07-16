@@ -10,6 +10,11 @@ const {
 } = require("../commands/voiceTempSettingHandler");
 const { dumpTempChannel, dumpPath } = require("./TempDumpService");
 const { isAutomationVoiceState } = require("../utils/eventGuards");
+const { withRetry } = require("../utils/retryOperation");
+
+function isMissingChannelError(error) {
+  return error?.code === 10003 || error?.rawError?.code === 10003;
+}
 
 module.exports = function registerVoiceTempDelete(client) {
   client.on("voiceStateUpdate", async (oldState, newState) => {
@@ -30,7 +35,10 @@ module.exports = function registerVoiceTempDelete(client) {
           try {
             const currentChannel =
               oldState.guild.channels.cache.get(oldState.channelId) ??
-              (await oldState.guild.channels.fetch(oldState.channelId).catch(() => null));
+              (await withRetry(() => oldState.guild.channels.fetch(oldState.channelId)).catch((error) => {
+                if (isMissingChannelError(error)) return null;
+                throw error;
+              }));
             if (!currentChannel || currentChannel.members?.size > 0) return;
 
             const currentSettings = await getVoiceTempSettings(oldState.guild.id);
@@ -38,11 +46,11 @@ module.exports = function registerVoiceTempDelete(client) {
             if (!currentTempMeta) return;
 
             if (!isTempChannelDisabled(currentSettings, oldState.channelId)) {
-              await currentChannel.permissionOverwrites.edit(
+              await withRetry(() => currentChannel.permissionOverwrites.edit(
                 oldState.guild.roles.everyone.id,
                 { ViewChannel: false, Connect: false },
                 { reason: "임시 통화방 비공개화" },
-              );
+              ));
               await setTempChannelDisabled(oldState.guild.id, oldState.channelId, true);
             }
 
@@ -73,10 +81,13 @@ module.exports = function registerVoiceTempDelete(client) {
               throw new Error("덤프 파일이 비어 있습니다.");
             }
 
-            const latestChannel = await oldState.guild.channels.fetch(oldState.channelId).catch(() => null);
+            const latestChannel = await withRetry(() => oldState.guild.channels.fetch(oldState.channelId)).catch((error) => {
+              if (isMissingChannelError(error)) return null;
+              throw error;
+            });
             if (latestChannel?.members?.size > 0) return;
 
-            await currentChannel.delete("임시 통화방 정리");
+            await withRetry(() => currentChannel.delete("임시 통화방 정리"));
             await removeCreatedTempChannel(oldState.guild.id, oldState.channelId);
             return dumpPathResult;
           } catch (error) {

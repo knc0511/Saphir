@@ -8,6 +8,7 @@ const storage = require("../src/infrastructure/storage");
 const voiceTemp = require("../src/commands/voiceTempSettingHandler");
 const messageEditLog = require("../src/logging/messageEditLog");
 const tempDump = require("../src/tempvoicechannel/TempDumpService");
+const { isTransientError, withRetry } = require("../src/utils/retryOperation");
 
 test("normalizeGuildSettings maps legacy fields and defaults", () => {
   const settings = storage.normalizeGuildSettings({
@@ -86,6 +87,31 @@ test("atomic writes remove invalid temp files on validation failure", async () =
   fs.writeFile = originalWriteFile;
   fs.stat = originalStat;
   fs.rm = originalRm;
+});
+
+test("retry helper treats AbortError as transient and cools down before retry", async () => {
+  let calls = 0;
+  const cooldowns = [];
+
+  const result = await withRetry(
+    async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new DOMException("This operation was aborted", "AbortError");
+      }
+      return "ok";
+    },
+    {
+      attempts: 2,
+      cooldownMs: 25,
+      sleep: async (ms, context) => { cooldowns.push({ ms, attempt: context.attempt }); },
+    },
+  );
+
+  assert.equal(isTransientError(new DOMException("This operation was aborted", "AbortError")), true);
+  assert.equal(result, "ok");
+  assert.equal(calls, 2);
+  assert.deepEqual(cooldowns, [{ ms: 25, attempt: 1 }]);
 });
 
 test("temp dump uploads downloaded attachments before marking completed", async () => {
@@ -176,6 +202,70 @@ test("temp dump uploads downloaded attachments before marking completed", async 
   }
 });
 
+test("temp dump retries aborted Discord log sends", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "railra-temp-dump-rest-retry-"));
+  const dumpDir = path.join(root, "dumps");
+  const channelId = "rest-retry-channel";
+  const states = [];
+  const cooldowns = [];
+  let sendCalls = 0;
+  const messages = new Map([
+    ["message-1", {
+      id: "message-1",
+      createdTimestamp: 1,
+      author: { tag: "user", id: "user-id" },
+      content: "hello",
+      attachments: new Map(),
+      embeds: [],
+    }],
+  ]);
+  messages.last = () => messages.values().next().value;
+  const logChannel = {
+    isTextBased: () => true,
+    send: async () => {
+      sendCalls += 1;
+      if (sendCalls === 1) throw new DOMException("This operation was aborted", "AbortError");
+    },
+  };
+  const sourceChannel = {
+    name: "temp",
+    isTextBased: () => true,
+    messages: { fetch: async () => messages },
+    guild: {},
+  };
+
+  try {
+    await tempDump.dumpTempChannel(
+      {
+        channels: {
+          fetch: async (id) => (id === "log-channel" ? logChannel : sourceChannel),
+        },
+      },
+      "guild",
+      channelId,
+      {},
+      {
+        dumpDir,
+        getGuildSettings: async () => ({
+          TEMP_CHANNEL_DUMP_ENABLED: true,
+          TEMP_CHANNEL_DUMP_CHANNEL_ID: "log-channel",
+        }),
+        getVoiceTempSettings: async () => ({ tempChannels: {} }),
+        setTempDumpState: async (_guildId, _channelId, state) => { states.push(state); },
+        restRetryAttempts: 2,
+        restRetryCooldownMs: 50,
+        restSleep: async (ms, context) => { cooldowns.push({ ms, attempt: context.attempt }); },
+      },
+    );
+
+    assert.equal(sendCalls, 3);
+    assert.deepEqual(cooldowns, [{ ms: 50, attempt: 1 }]);
+    assert.deepEqual(states, ["pending", "completed"]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("temp dump fails before completion when attachment download fails", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "railra-temp-dump-attachment-failure-"));
   const dumpDir = path.join(root, "dumps");
@@ -210,6 +300,8 @@ test("temp dump fails before completion when attachment download fails", async (
         {
           dumpDir,
           downloadAttachment: async () => { throw new Error("download failed"); },
+          downloadRetryAttempts: 2,
+          downloadRetryCooldownMs: 0,
           getGuildSettings: async () => ({
             TEMP_CHANNEL_DUMP_ENABLED: true,
             TEMP_CHANNEL_DUMP_CHANNEL_ID: "log-channel",
@@ -223,6 +315,93 @@ test("temp dump fails before completion when attachment download fails", async (
 
     assert.deepEqual(states, ["pending", "failed"]);
     await assert.rejects(() => fs.access(path.join(dumpDir, "failure-channel")), (error) => error?.code === "ENOENT");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("attachment downloads retry with cooldown before succeeding", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "railra-temp-dump-retry-"));
+  const dumpDir = path.join(root, "dumps");
+  const message = {
+    id: "message-1",
+    attachments: new Map([
+      ["attachment-1", {
+        id: "attachment-1",
+        name: "retry.txt",
+        url: "https://cdn.example/retry.txt",
+      }],
+    ]),
+  };
+  let attempts = 0;
+  const cooldowns = [];
+
+  try {
+    const result = await tempDump.__test__.downloadMessageAttachments(
+      [message],
+      "retry-channel",
+      dumpDir,
+      fs,
+      async () => {
+        attempts += 1;
+        if (attempts < 3) throw new Error(`temporary failure ${attempts}`);
+        return "ok";
+      },
+      {
+        attempts: 3,
+        cooldownMs: 25,
+        sleep: async (ms, context) => { cooldowns.push({ ms, attempt: context.attempt }); },
+      },
+    );
+
+    assert.equal(attempts, 3);
+    assert.deepEqual(cooldowns, [{ ms: 25, attempt: 1 }, { ms: 25, attempt: 2 }]);
+    assert.equal(result.files.length, 1);
+    assert.equal(result.files[0].storedName, "message-1_1_retry.txt");
+    assert.equal(await fs.readFile(result.files[0].path, "utf8"), "ok");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("attachment downloads fail after retry budget is exhausted", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "railra-temp-dump-retry-fail-"));
+  const dumpDir = path.join(root, "dumps");
+  const message = {
+    id: "message-1",
+    attachments: new Map([
+      ["attachment-1", {
+        id: "attachment-1",
+        name: "fail.txt",
+        url: "https://cdn.example/fail.txt",
+      }],
+    ]),
+  };
+  let attempts = 0;
+  const cooldowns = [];
+
+  try {
+    await assert.rejects(
+      () => tempDump.__test__.downloadMessageAttachments(
+        [message],
+        "retry-fail-channel",
+        dumpDir,
+        fs,
+        async () => {
+          attempts += 1;
+          throw new Error("temporary failure");
+        },
+        {
+          attempts: 2,
+          cooldownMs: 10,
+          sleep: async (ms, context) => { cooldowns.push({ ms, attempt: context.attempt }); },
+        },
+      ),
+      /attachment download failed after 2 attempts/,
+    );
+
+    assert.equal(attempts, 2);
+    assert.deepEqual(cooldowns, [{ ms: 10, attempt: 1 }]);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

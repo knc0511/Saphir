@@ -4,12 +4,15 @@ const { AttachmentBuilder } = require("discord.js");
 const { getVoiceTempSettings, setTempDumpState } = require("../commands/voiceTempSettingHandler");
 const { getGuildSettings } = require("../infrastructure/storage");
 const { formatGroupedMessages } = require("./TempDumpFormatter");
+const { withRetry } = require("../utils/retryOperation");
 
 const RAILRA_ROOT_DIR = process.env.RAILRA_ROOT_DIR ?? path.join(__dirname, "..", "..");
 const DUMP_DIR = path.join(RAILRA_ROOT_DIR, "data", "dumps");
 const runningDumps = new Map();
 const MAX_DUMP_MESSAGES = 1000;
 const MAX_ATTACHMENTS_PER_MESSAGE = 10;
+const ATTACHMENT_DOWNLOAD_ATTEMPTS = 3;
+const ATTACHMENT_DOWNLOAD_COOLDOWN_MS = 1000;
 const DUMP_SKIP_REASON_NOT_CONFIGURED = "dump_log_channel_not_configured";
 
 function dumpPath(channelId, dumpDir = DUMP_DIR) {
@@ -32,12 +35,15 @@ function escapeMentions(text) {
   return String(text).replace(/@/g, "@\u200b");
 }
 
-async function fetchAllMessages(channel) {
+async function fetchAllMessages(channel, retryOptions = {}) {
   if (!channel?.isTextBased?.() || typeof channel.messages?.fetch !== "function") return [];
   const messages = [];
   let before;
   while (messages.length < MAX_DUMP_MESSAGES) {
-    const batch = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
+    const batch = await withRetry(
+      () => channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) }),
+      retryOptions,
+    );
     if (!batch?.size) break;
     messages.push(...batch.values());
     if (batch.size < 100) break;
@@ -70,7 +76,57 @@ async function defaultDownloadAttachment(url) {
   return Buffer.from(await response.arrayBuffer());
 }
 
-async function downloadMessageAttachments(messages, channelId, dumpDir = DUMP_DIR, fileSystem = fs, downloadAttachment = defaultDownloadAttachment) {
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function normalizeDownloadRetryOptions(options = {}) {
+  return {
+    attempts:
+      Number.isInteger(options.attempts) && options.attempts > 0
+        ? options.attempts
+        : ATTACHMENT_DOWNLOAD_ATTEMPTS,
+    cooldownMs:
+      Number.isFinite(options.cooldownMs) && options.cooldownMs >= 0
+        ? options.cooldownMs
+        : ATTACHMENT_DOWNLOAD_COOLDOWN_MS,
+    sleep: typeof options.sleep === "function" ? options.sleep : delay,
+  };
+}
+
+async function downloadAttachmentWithRetry(url, attachment, downloadAttachment, retryOptions = {}) {
+  const { attempts, cooldownMs, sleep } = normalizeDownloadRetryOptions(retryOptions);
+  let lastError;
+
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      const content = await downloadAttachment(url, attachment, { attempt, attempts });
+      const buffer = Buffer.isBuffer(content) ? content : Buffer.from(content ?? []);
+      if (buffer.length === 0) {
+        throw new Error(`attachment download returned empty content: ${url}`);
+      }
+      return buffer;
+    } catch (error) {
+      lastError = error;
+      if (attempt >= attempts) break;
+      await sleep(cooldownMs, { attempt, attempts, url, attachment, error });
+    }
+  }
+
+  throw new Error(
+    `attachment download failed after ${attempts} attempts (${attachment?.name ?? attachment?.id ?? url}): ${lastError?.message ?? lastError}`,
+    { cause: lastError },
+  );
+}
+
+async function downloadMessageAttachments(
+  messages,
+  channelId,
+  dumpDir = DUMP_DIR,
+  fileSystem = fs,
+  downloadAttachment = defaultDownloadAttachment,
+  retryOptions = {},
+) {
   const attachmentDir = attachmentDirPath(channelId, dumpDir);
   const attachmentDumpMap = new Map();
   const files = [];
@@ -88,7 +144,7 @@ async function downloadMessageAttachments(messages, channelId, dumpDir = DUMP_DI
       const storedName = buildAttachmentFileName(message, index, attachment);
       const filePath = path.join(attachmentDir, storedName);
       const temporaryPath = `${filePath}.tmp`;
-      const content = await downloadAttachment(attachment.url, attachment);
+      const content = await downloadAttachmentWithRetry(attachment.url, attachment, downloadAttachment, retryOptions);
       await fileSystem.writeFile(temporaryPath, content);
 
       const file = await fileSystem.stat(temporaryPath);
@@ -131,21 +187,26 @@ async function cleanupDumpFiles(channelId, dumpDir = DUMP_DIR, fileSystem = fs) 
 
 async function uploadDump(client, guildId, channelId, filePath, dumpMeta = {}, ownerId = null, attachmentFiles = [], dependencies = {}) {
   const getSettings = dependencies.getGuildSettings ?? getGuildSettings;
+  const retryOptions = dependencies.retryOptions ?? {};
   const settings = await getSettings(guildId);
   if (!isDumpLogConfigured(settings)) return false;
 
-  const logChannel = await client.channels.fetch(settings.TEMP_CHANNEL_DUMP_CHANNEL_ID).catch(() => null);
+  const logChannel = await withRetry(
+    () => client.channels.fetch(settings.TEMP_CHANNEL_DUMP_CHANNEL_ID),
+    retryOptions,
+  ).catch(() => null);
   if (!logChannel?.isTextBased?.() || typeof logChannel.send !== "function") {
     throw new Error("임시통화방 덤프 업로드 채널은 텍스트 채널이어야 합니다.");
   }
 
+  const sendLog = (payload) => withRetry(() => logChannel.send(payload), retryOptions);
   const uploadedAt = Math.floor(Date.now() / 1000);
   const deletedAt = Number.isFinite(dumpMeta.deletedAt) ? dumpMeta.deletedAt : uploadedAt;
   const ownerMention = ownerId ? escapeMentions(`<@${ownerId}>`) : "알 수 없음";
   const initialName = dumpMeta.initialName ?? "알 수 없음";
   const finalName = dumpMeta.finalName ?? "알 수 없음";
 
-  await logChannel.send({
+    await sendLog({
     allowedMentions: { parse: [] },
     flags: 32768,
     components: [{
@@ -170,13 +231,13 @@ async function uploadDump(client, guildId, channelId, filePath, dumpMeta = {}, o
     }],
   });
 
-  await logChannel.send({
+  await sendLog({
     allowedMentions: { parse: [] },
     files: [new AttachmentBuilder(filePath, { name: `${channelId}.txt` })],
   });
 
   for (const chunk of chunkArray(attachmentFiles, MAX_ATTACHMENTS_PER_MESSAGE)) {
-    await logChannel.send({
+  await sendLog({
       allowedMentions: { parse: [] },
       files: chunk.map((attachment) => new AttachmentBuilder(attachment.path, { name: attachment.storedName })),
     });
@@ -191,6 +252,16 @@ async function dumpTempChannel(client, guildId, channelId, dumpMeta = {}, depend
   const getTempSettings = dependencies.getVoiceTempSettings ?? getVoiceTempSettings;
   const setDumpState = dependencies.setTempDumpState ?? setTempDumpState;
   const downloadAttachment = dependencies.downloadAttachment ?? defaultDownloadAttachment;
+  const downloadRetryOptions = {
+    attempts: dependencies.downloadRetryAttempts,
+    cooldownMs: dependencies.downloadRetryCooldownMs,
+    sleep: dependencies.sleep,
+  };
+  const restRetryOptions = {
+    attempts: dependencies.restRetryAttempts,
+    cooldownMs: dependencies.restRetryCooldownMs,
+    sleep: dependencies.restSleep ?? dependencies.sleep,
+  };
   const key = `${guildId}:${channelId}`;
   if (runningDumps.has(key)) return runningDumps.get(key);
 
@@ -203,15 +274,15 @@ async function dumpTempChannel(client, guildId, channelId, dumpMeta = {}, depend
       }
 
       await setDumpState(guildId, channelId, "pending");
-      const channel = await client.channels.fetch(channelId);
+      const channel = await withRetry(() => client.channels.fetch(channelId), restRetryOptions);
       const settings = await getTempSettings(guildId);
       const ownerId = dumpMeta.ownerId ?? settings.tempChannels?.[channelId]?.ownerId ?? null;
       const owner = ownerId && channel?.guild?.members?.fetch
         ? await channel.guild.members.fetch(ownerId).catch(() => null)
         : null;
       const ownerName = owner?.user?.tag ?? owner?.user?.username ?? "알 수 없음";
-      const messages = await fetchAllMessages(channel);
-      const attachmentDump = await downloadMessageAttachments(messages, channelId, dumpDir, fileSystem, downloadAttachment);
+      const messages = await fetchAllMessages(channel, restRetryOptions);
+      const attachmentDump = await downloadMessageAttachments(messages, channelId, dumpDir, fileSystem, downloadAttachment, downloadRetryOptions);
       const body = messages.length ? formatGroupedMessages(messages, attachmentDump.attachmentDumpMap) : "(메시지 기록 없음)";
 
       await fileSystem.mkdir(dumpDir, { recursive: true });
@@ -234,7 +305,10 @@ async function dumpTempChannel(client, guildId, channelId, dumpMeta = {}, depend
       const savedFile = await fileSystem.stat(outputPath);
       if (!savedFile.isFile() || savedFile.size === 0) throw new Error("임시통화방 덤프 저장 검증에 실패했습니다.");
 
-      if (await uploadDump(client, guildId, channelId, outputPath, dumpMeta, ownerId, attachmentDump.files, { getGuildSettings: async () => logSettings })) {
+      if (await uploadDump(client, guildId, channelId, outputPath, dumpMeta, ownerId, attachmentDump.files, {
+        getGuildSettings: async () => logSettings,
+        retryOptions: restRetryOptions,
+      })) {
         await fileSystem.rm(outputPath, { force: true });
         await fileSystem.rm(attachmentRootPath(channelId, dumpDir), { recursive: true, force: true });
       }

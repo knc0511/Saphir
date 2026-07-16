@@ -5,6 +5,11 @@ const {
   setTempCleanupState,
 } = require("../commands/voiceTempSettingHandler");
 const { dumpTempChannel } = require("./TempDumpService");
+const { withRetry } = require("../utils/retryOperation");
+
+function isMissingChannelError(error) {
+  return error?.code === 10003 || error?.rawError?.code === 10003;
+}
 
 async function reprocessPendingTempCleanups(client) {
   const pending = await getPendingTempCleanupChannels();
@@ -13,7 +18,10 @@ async function reprocessPendingTempCleanups(client) {
   for (const item of pending) {
     const { guildId, channelId, channel: meta } = item;
     try {
-      const channel = await client.channels.fetch(channelId, { force: true }).catch(() => null);
+      const channel = await withRetry(() => client.channels.fetch(channelId, { force: true })).catch((error) => {
+        if (isMissingChannelError(error)) return null;
+        throw error;
+      });
       if (!channel) {
         await removeCreatedTempChannel(guildId, channelId).catch(() => {});
         results.removed += 1;
@@ -51,14 +59,19 @@ async function reprocessPendingTempCleanups(client) {
           });
         }
 
-        const latestChannel = await client.channels.fetch(channelId, { force: true }).catch(() => null);
+        const latestChannel = await withRetry(() => client.channels.fetch(channelId, { force: true })).catch((error) => {
+          if (isMissingChannelError(error)) return null;
+          throw error;
+        });
         if (latestChannel?.members?.size > 0) {
           await setTempCleanupState(guildId, channelId, { cleanupPending: false, cleanupState: "none", cleanupLastError: null }).catch(() => {});
           results.retained += 1;
           continue;
         }
 
-        await latestChannel?.delete("임시 통화방 재처리 정리").catch(() => {});
+        if (latestChannel) {
+          await withRetry(() => latestChannel.delete("임시 통화방 재처리 정리"));
+        }
         await removeCreatedTempChannel(guildId, channelId).catch(() => {});
         results.retried += 1;
       } catch (error) {

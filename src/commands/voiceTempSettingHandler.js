@@ -2,6 +2,7 @@ const fs = require("fs/promises");
 const path = require("path");
 const { ButtonBuilder, ButtonStyle } = require("discord.js");
 const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-api-types/v10");
+const { withRetry } = require("../utils/retryOperation");
 
 const RAILRA_ROOT_DIR = process.env.RAILRA_ROOT_DIR ?? path.join(__dirname, "..", "..");
 const DATA_FILE = path.join(RAILRA_ROOT_DIR, "data", "settings", "voiceTempSettings.json");
@@ -245,7 +246,7 @@ async function cleanupMissingTempChannels(client) {
     for (const channelId of Object.keys(state.tempChannels)) {
       results.checked += 1;
       try {
-        const channel = await client.channels.fetch(channelId, { force: true });
+        const channel = await withRetry(() => client.channels.fetch(channelId, { force: true }));
         if (channel?.guild?.id === guildId || (!channel?.guild && channel)) {
           results.retained += 1;
           continue;
