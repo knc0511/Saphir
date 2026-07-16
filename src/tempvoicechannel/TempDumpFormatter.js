@@ -12,6 +12,7 @@ function formatAttachmentMetadata(message, attachmentDumpMap = new Map()) {
     ].join("\n"));
   }
 
+<<<<<<< HEAD
   return [...(message.attachments?.values?.() ?? [])].map((attachment, index) => [
     `attachment ${index + 1}:`,
     `  original: ${attachment.name ?? "unknown"}`,
@@ -21,6 +22,18 @@ function formatAttachmentMetadata(message, attachmentDumpMap = new Map()) {
     `  url: ${attachment.url ?? "(no url)"}`,
     "  status: metadata_only",
   ].join("\n"));
+=======
+  return [...(message.attachments?.values?.() ?? [])]
+    .map((attachment, index) => [
+      `attachment ${index + 1}:`,
+      `  original: ${attachment.name ?? "unknown"}`,
+      `  saved: (not downloaded)`,
+      `  contentType: ${attachment.contentType ?? "unknown"}`,
+      `  size: ${attachment.size ?? "unknown"}`,
+      `  url: ${attachment.url ?? "(no url)"}`,
+      `  status: metadata_only`,
+    ].join("\n"));
+>>>>>>> 3aef7d8e0ce500a5c29c7d799ad5e41ad05e1545
 }
 
 function formatMessage(message, attachmentDumpMap = new Map()) {

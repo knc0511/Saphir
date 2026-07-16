@@ -11,8 +11,11 @@ const DUMP_DIR = path.join(RAILRA_ROOT_DIR, "data", "dumps");
 const runningDumps = new Map();
 const MAX_DUMP_MESSAGES = 1000;
 const MAX_ATTACHMENTS_PER_MESSAGE = 10;
+<<<<<<< HEAD
 const ATTACHMENT_DOWNLOAD_ATTEMPTS = 3;
 const ATTACHMENT_DOWNLOAD_COOLDOWN_MS = 1000;
+=======
+>>>>>>> 3aef7d8e0ce500a5c29c7d799ad5e41ad05e1545
 const DUMP_SKIP_REASON_NOT_CONFIGURED = "dump_log_channel_not_configured";
 
 function dumpPath(channelId, dumpDir = DUMP_DIR) {
@@ -29,6 +32,18 @@ function attachmentDirPath(channelId, dumpDir = DUMP_DIR) {
 
 function isDumpLogConfigured(settings) {
   return Boolean(settings?.TEMP_CHANNEL_DUMP_ENABLED && settings.TEMP_CHANNEL_DUMP_CHANNEL_ID);
+<<<<<<< HEAD
+=======
+}
+
+async function cleanupDumpFiles(channelId, dumpDir = DUMP_DIR, fileSystem = fs) {
+  const outputPath = dumpPath(channelId, dumpDir);
+  await Promise.all([
+    fileSystem.rm(outputPath, { force: true }),
+    fileSystem.rm(`${outputPath}.tmp`, { force: true }),
+    fileSystem.rm(attachmentRootPath(channelId, dumpDir), { recursive: true, force: true }),
+  ]);
+>>>>>>> 3aef7d8e0ce500a5c29c7d799ad5e41ad05e1545
 }
 
 function escapeMentions(text) {
@@ -61,6 +76,80 @@ function sanitizeFileName(fileName) {
     .slice(0, 120);
   return sanitized || "attachment";
 }
+<<<<<<< HEAD
+=======
+
+function buildAttachmentFileName(message, index, attachment) {
+  const messageId = sanitizeFileName(message.id ?? "message");
+  const attachmentName = sanitizeFileName(attachment.name ?? attachment.id ?? `attachment-${index + 1}`);
+  return `${messageId}_${index + 1}_${attachmentName}`;
+}
+
+async function defaultDownloadAttachment(url) {
+  const response = await fetch(url);
+  if (!response?.ok) {
+    throw new Error(`attachment download failed (${response?.status ?? "unknown"}): ${url}`);
+  }
+  return Buffer.from(await response.arrayBuffer());
+}
+
+async function downloadMessageAttachments(messages, channelId, dumpDir = DUMP_DIR, fileSystem = fs, downloadAttachment = defaultDownloadAttachment) {
+  const attachmentDir = attachmentDirPath(channelId, dumpDir);
+  const attachmentDumpMap = new Map();
+  const files = [];
+
+  for (const message of messages) {
+    const attachments = [...(message.attachments?.values?.() ?? [])];
+    if (!attachments.length) continue;
+
+    await fileSystem.mkdir(attachmentDir, { recursive: true });
+    const downloaded = [];
+
+    for (const [index, attachment] of attachments.entries()) {
+      if (!attachment.url) throw new Error(`attachment URL missing for message ${message.id ?? "unknown"}`);
+
+      const storedName = buildAttachmentFileName(message, index, attachment);
+      const filePath = path.join(attachmentDir, storedName);
+      const temporaryPath = `${filePath}.tmp`;
+      const content = await downloadAttachment(attachment.url, attachment);
+      await fileSystem.writeFile(temporaryPath, content);
+
+      const file = await fileSystem.stat(temporaryPath);
+      if (!file.isFile() || file.size === 0) throw new Error(`attachment download validation failed for ${storedName}`);
+      await fileSystem.rename(temporaryPath, filePath);
+
+      const record = {
+        originalName: attachment.name ?? "unknown",
+        storedName,
+        path: filePath,
+        url: attachment.url,
+        contentType: attachment.contentType ?? null,
+        size: attachment.size ?? file.size,
+        status: "downloaded",
+      };
+      downloaded.push(record);
+      files.push(record);
+    }
+
+    attachmentDumpMap.set(message.id, downloaded);
+  }
+
+  return { attachmentDumpMap, files };
+}
+
+function chunkArray(items, size) {
+  const chunks = [];
+  for (let index = 0; index < items.length; index += size) {
+    chunks.push(items.slice(index, index + size));
+  }
+  return chunks;
+}
+
+async function uploadDump(client, guildId, channelId, filePath, dumpMeta = {}, ownerId = null, attachmentFiles = [], dependencies = {}) {
+  const getSettings = dependencies.getGuildSettings ?? getGuildSettings;
+  const settings = await getSettings(guildId);
+  if (!isDumpLogConfigured(settings)) return false;
+>>>>>>> 3aef7d8e0ce500a5c29c7d799ad5e41ad05e1545
 
 function buildAttachmentFileName(message, index, attachment) {
   const messageId = sanitizeFileName(message.id ?? "message");
@@ -237,7 +326,11 @@ async function uploadDump(client, guildId, channelId, filePath, dumpMeta = {}, o
   });
 
   for (const chunk of chunkArray(attachmentFiles, MAX_ATTACHMENTS_PER_MESSAGE)) {
+<<<<<<< HEAD
   await sendLog({
+=======
+    await logChannel.send({
+>>>>>>> 3aef7d8e0ce500a5c29c7d799ad5e41ad05e1545
       allowedMentions: { parse: [] },
       files: chunk.map((attachment) => new AttachmentBuilder(attachment.path, { name: attachment.storedName })),
     });
@@ -252,6 +345,7 @@ async function dumpTempChannel(client, guildId, channelId, dumpMeta = {}, depend
   const getTempSettings = dependencies.getVoiceTempSettings ?? getVoiceTempSettings;
   const setDumpState = dependencies.setTempDumpState ?? setTempDumpState;
   const downloadAttachment = dependencies.downloadAttachment ?? defaultDownloadAttachment;
+<<<<<<< HEAD
   const downloadRetryOptions = {
     attempts: dependencies.downloadRetryAttempts,
     cooldownMs: dependencies.downloadRetryCooldownMs,
@@ -262,6 +356,8 @@ async function dumpTempChannel(client, guildId, channelId, dumpMeta = {}, depend
     cooldownMs: dependencies.restRetryCooldownMs,
     sleep: dependencies.restSleep ?? dependencies.sleep,
   };
+=======
+>>>>>>> 3aef7d8e0ce500a5c29c7d799ad5e41ad05e1545
   const key = `${guildId}:${channelId}`;
   if (runningDumps.has(key)) return runningDumps.get(key);
 
@@ -274,15 +370,24 @@ async function dumpTempChannel(client, guildId, channelId, dumpMeta = {}, depend
       }
 
       await setDumpState(guildId, channelId, "pending");
+<<<<<<< HEAD
       const channel = await withRetry(() => client.channels.fetch(channelId), restRetryOptions);
+=======
+      const channel = await client.channels.fetch(channelId);
+>>>>>>> 3aef7d8e0ce500a5c29c7d799ad5e41ad05e1545
       const settings = await getTempSettings(guildId);
       const ownerId = dumpMeta.ownerId ?? settings.tempChannels?.[channelId]?.ownerId ?? null;
       const owner = ownerId && channel?.guild?.members?.fetch
         ? await channel.guild.members.fetch(ownerId).catch(() => null)
         : null;
       const ownerName = owner?.user?.tag ?? owner?.user?.username ?? "알 수 없음";
+<<<<<<< HEAD
       const messages = await fetchAllMessages(channel, restRetryOptions);
       const attachmentDump = await downloadMessageAttachments(messages, channelId, dumpDir, fileSystem, downloadAttachment, downloadRetryOptions);
+=======
+      const messages = await fetchAllMessages(channel);
+      const attachmentDump = await downloadMessageAttachments(messages, channelId, dumpDir, fileSystem, downloadAttachment);
+>>>>>>> 3aef7d8e0ce500a5c29c7d799ad5e41ad05e1545
       const body = messages.length ? formatGroupedMessages(messages, attachmentDump.attachmentDumpMap) : "(메시지 기록 없음)";
 
       await fileSystem.mkdir(dumpDir, { recursive: true });
@@ -305,10 +410,14 @@ async function dumpTempChannel(client, guildId, channelId, dumpMeta = {}, depend
       const savedFile = await fileSystem.stat(outputPath);
       if (!savedFile.isFile() || savedFile.size === 0) throw new Error("임시통화방 덤프 저장 검증에 실패했습니다.");
 
+<<<<<<< HEAD
       if (await uploadDump(client, guildId, channelId, outputPath, dumpMeta, ownerId, attachmentDump.files, {
         getGuildSettings: async () => logSettings,
         retryOptions: restRetryOptions,
       })) {
+=======
+      if (await uploadDump(client, guildId, channelId, outputPath, dumpMeta, ownerId, attachmentDump.files, { getGuildSettings: async () => logSettings })) {
+>>>>>>> 3aef7d8e0ce500a5c29c7d799ad5e41ad05e1545
         await fileSystem.rm(outputPath, { force: true });
         await fileSystem.rm(attachmentRootPath(channelId, dumpDir), { recursive: true, force: true });
       }

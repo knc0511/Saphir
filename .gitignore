@@ -2,9 +2,14 @@
 /.env
 
 # Runtime data files
+/data/voiceTempSettings.json
+/data/*.txt
+/data/*.txt.tmp
 /data/settings/*.json
+/data/settings/*.tmp
 /data/cache/*.json
 /data/dumps/*.txt
+/data/dumps/*.txt.tmp
 
 # Node.js dependencies
 /node_modules

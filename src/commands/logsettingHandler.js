@@ -147,13 +147,18 @@ function buildPanel(settings, contextChannelId) {
 }
 
 async function handleLogSetting(interaction) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  if (!interaction.replied && !interaction.deferred) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  }
   const current = (await getGuildSettings(interaction.guildId)) ?? getDefaultSettings();
   const channelId = interaction.options.getChannel("채널")?.id ?? interaction.channelId;
   await interaction.editReply(await buildPanel(current, channelId));
 }
 
 async function handleLogSettingComponent(interaction) {
+  if (!interaction.replied && !interaction.deferred) {
+    await interaction.deferUpdate();
+  }
   const current = (await getGuildSettings(interaction.guildId)) ?? getDefaultSettings();
   const contextChannelId = getContextChannelId(interaction);
 
@@ -161,7 +166,7 @@ async function handleLogSettingComponent(interaction) {
     const selected = interaction.values[0];
     const nextSelected = selected === "voice" ? "join" : selected;
     const updated = await setSelectedLogType(interaction.guildId, nextSelected);
-    await interaction.update(await buildPanel(updated, contextChannelId));
+    await interaction.editReply(await buildPanel(updated, contextChannelId));
     return;
   }
 
@@ -204,7 +209,7 @@ async function handleLogSettingComponent(interaction) {
       };
 
   const updated = await setGuildSettings(interaction.guildId, patch);
-  await interaction.update(await buildPanel(updated, contextChannelId));
+  await interaction.editReply(await buildPanel(updated, contextChannelId));
 }
 
 module.exports = {

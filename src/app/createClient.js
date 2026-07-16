@@ -1,4 +1,5 @@
 const { ActivityType, Client, GatewayIntentBits, Partials } = require("discord.js");
+const { createDiscordRestAgent } = require("./restConnection");
 
 function createRailRaClient() {
   return new Client({
@@ -10,6 +11,9 @@ function createRailRaClient() {
       GatewayIntentBits.MessageContent,
     ],
     partials: [Partials.Message, Partials.Channel, Partials.GuildMember, Partials.Reaction],
+    rest: {
+      agent: createDiscordRestAgent(),
+    },
   });
 }
 
