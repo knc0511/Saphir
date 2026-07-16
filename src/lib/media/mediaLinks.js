@@ -1,5 +1,5 @@
 const { buildCustomEmojiUrl, extractCustomEmojis } = require("./emojiUtils");
-const { extractAttachments, formatAttachmentSection } = require("./fileUtils");
+const { extractAttachments } = require("./fileUtils");
 const { extractStickers, resolveStickerDetails, formatStickerSection } = require("./stickerUtils");
 
 function formatLinkedListSection(title, items) {

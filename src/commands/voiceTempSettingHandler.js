@@ -11,8 +11,6 @@ let voiceTempCache = null;
 let voiceTempLoadPromise = null;
 const channelLocks = new Map();
 
-const createDefaultGuildState = () => ({ triggers: {}, tempChannels: {}, numberReservations: {} });
-
 function normalizeGuildState(raw = {}) {
   return {
     triggers:
@@ -287,7 +285,6 @@ async function setTempDumpState(guildId, channelId, dumpState) {
 const isTempTriggerChannel = (settings, id) => Boolean(id && settings.triggers?.[id]?.enabled);
 const isCreatedTempChannel = (settings, id) => Boolean(id && settings.tempChannels?.[id]);
 const isTempChannelDisabled = (settings, id) => Boolean(id && settings.tempChannels?.[id]?.disabled);
-const isTempDumpPendingChannel = (settings, id) => settings.tempChannels?.[id]?.dump?.state === "pending";
 const isTempDumpCompletedChannel = (settings, id) => settings.tempChannels?.[id]?.dump?.state === "completed";
 
 function formatChannelMention(id) { return id ? `<#${id}>` : "(지정되지 않음)"; }
@@ -311,7 +308,6 @@ function buildPanel(settings, channelId) {
   };
 }
 
-async function registerVoiceTempSettingCommand() {}
 async function handleVoiceTempSetting(interaction) {
   const channelId = interaction.options.getChannel("채널")?.id ?? interaction.channelId;
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -327,7 +323,6 @@ async function handleVoiceTempSettingComponent(interaction) {
 module.exports = {
   initializeVoiceTempSettings,
   reloadVoiceTempSettings,
-  registerVoiceTempSettingCommand,
   handleVoiceTempSetting,
   handleVoiceTempSettingComponent,
   normalizeGuildState,
@@ -343,7 +338,6 @@ module.exports = {
   isTempTriggerChannel,
   isCreatedTempChannel,
   isTempChannelDisabled,
-  isTempDumpPendingChannel,
   isTempDumpCompletedChannel,
   withChannelLock,
   setTempCleanupState,

@@ -27,17 +27,6 @@ const LOG_TYPE_CHANNEL_KEYS = {
   temp_voice: "TEMP_CHANNEL_DUMP_CHANNEL_ID",
 };
 
-const LOG_TYPE_ENABLED_KEYS = {
-  join: "VOICE_LOG_ENABLED",
-  leave: "VOICE_LOG_ENABLED",
-  message_delete: "MESSAGE_DELETE_LOG_ENABLED",
-  message_edit: "MESSAGE_EDIT_LOG_ENABLED",
-  voice_rename: "VOICE_RENAME_LOG_ENABLED",
-  reaction: "REACTION_LOG_ENABLED",
-  temp_dump: "TEMP_CHANNEL_DUMP_ENABLED",
-  temp_voice: "TEMP_CHANNEL_DUMP_ENABLED",
-};
-
 let writeQueue = Promise.resolve();
 let settingsCache = null;
 let settingsLoadPromise = null;
@@ -212,19 +201,12 @@ async function setSelectedLogType(guildId, selectedLogType) {
   return setGuildSettings(guildId, { SELECTED_LOG_TYPE: selectedLogType });
 }
 
-function getLogChannelIdForType(settings, logType) {
-  const key = LOG_TYPE_CHANNEL_KEYS[logType];
-  if (!key) return null;
-  return settings?.[key] ?? null;
-}
-
 module.exports = {
   initializeStorage,
   reloadStorage,
   getGuildSettings,
   setGuildSettings,
   setSelectedLogType,
-  getLogChannelIdForType,
   normalizeGuildSettings,
   normalizeSelectedLogType,
   __test__: {
