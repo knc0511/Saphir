@@ -1,57 +1,61 @@
 # TODO
 
-## 세레니티 로그기능에 관한사항
+## 임시 통화방 생성
 
-- 음성방 입장로그 - 통화방 입장 / 퇴장 / 이동 기록용 로그
-- 음성방 이름변경로그 - VoiceTemp 로 생성된 임시통화방 이름변경 기록용 로그
-- 메시지 수정로그 - 메시지 수정 로그
-- 메시지 삭제로그 - 메시지 삭제 로그
-- 이모지 로그 - 클라이언트가 설명을 안해줌
-- 반응로그 - 메시지에 추가 및 삭제된 반응 기록용 로그
-- 티켓로그 - 나도 몰라 시방
+- RailRa\src\voiceLog
+- RailRa\src\voiceTemp
 
-시봉, 뭔가가 애매하네....
+본인 담당이 아니라서 그대로 두었습니다.
+ㄴ 이제 니담당 ^^
 
-## commands가 명령어 정의·도메인 로직·저장소 역할을 모두 가짐
+뭘 수정했으면 했는지 적어두라고;;;
 
-예를 들어 [voiceTempSettingHandler.js](C:/code/coop/RailRa/src/commands/voiceTempSettingHandler.js)는 다음을 모두 처리합니다.
+폴더 구조를 생각중입니다..
 
-- Discord interaction 처리
-- 임시 채널 상태 모델
-- JSON 저장
-- 번호 예약
-- cleanup 상태 관리
-- 패널 UI 생성
-이 파일은 현재 13KB 이상이라 가장 먼저 분리할 대상입니다.
+```text
+/src
+└ app
+└ message
+  └ media
+└ voice
+  └ tempchannel
+```
 
-## logging과 reaction의 공통 기반이 없음
+위와 같은 구조를 할까. 생각중입니다.
+근데 이거 클라이언트들이 없어서 원...
 
-현재:
-logging/
-  messageDeleteLog.js
-  messageEditLog.js
-  voiceLog.js
+#
 
-reaction/
-  reactionLog.js
+## 라일라 기능
 
-각 파일에서 반복적으로 다음 작업을 합니다.
+└ 로그
+  └ 일반 로그
+    └ 음성방 입장 로그
+    └ 임시 음성방 이름변경 로그
+    └ 메시지 수정 로그
+    └ 메시지 삭제 로그
+    └ 이모지 로그
+    └ 반응 로그
+  └ 시스템 로그
+    └ 멤버 로그
+      └ 서버 입퇴장 로그
+      └ 닉네임 변경 로그
+      └ 역할 지급 로그
+    └ 채널 로그
+      └ 채널 생성/수정/삭제 로그
+  └ 보안 로그
+    └ 벤 로그
+    └ 타임아웃 로그
+    └
+└ 임시통화방
+  └ 생성 & 삭제
+    └ 통화방 채팅기록 저장 로그
+#
 
-- 설정 조회
-- 로그 채널 fetch
-- 채널 타입 확인
-- send()
-- 오류 출력
+## 셰피르 기능
 
-다음 공통 모듈을 두는 것이 좋습니다.
-src/logging/
-├─ logChannel.js
-├─ messageDeleteLog.js
-├─ messageEditLog.js
-└─ voiceLog.js
-
-logChannel.js에는 다음 정도만 둡니다.
-getConfiguredLogChannel(client, channelId)
-sendLogMessage(client, channelId, payload)
-
-메시지 삭제·수정 자체는 계속 분리하는 것이 맞습니다.
+└ 티켓
+  └ 일반
+    └ 일반 티켓 로깅
+  └ 관리자 신청
+    └ 관리자 신청 티켓 로깅
