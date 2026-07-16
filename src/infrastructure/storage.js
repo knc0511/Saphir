@@ -12,6 +12,8 @@ const VALID_SELECTED_LOG_TYPES = new Set([
   "message_edit",
   "voice_rename",
   "reaction",
+  "temp_dump",
+  "temp_voice",
 ]);
 
 const LOG_TYPE_CHANNEL_KEYS = {
@@ -21,6 +23,8 @@ const LOG_TYPE_CHANNEL_KEYS = {
   message_edit: "MESSAGE_EDIT_LOG_CHANNEL_ID",
   voice_rename: "VOICE_RENAME_LOG_CHANNEL_ID",
   reaction: "REACTION_LOG_CHANNEL_ID",
+  temp_dump: "TEMP_CHANNEL_DUMP_CHANNEL_ID",
+  temp_voice: "TEMP_CHANNEL_DUMP_CHANNEL_ID",
 };
 
 const LOG_TYPE_ENABLED_KEYS = {
@@ -30,6 +34,8 @@ const LOG_TYPE_ENABLED_KEYS = {
   message_edit: "MESSAGE_EDIT_LOG_ENABLED",
   voice_rename: "VOICE_RENAME_LOG_ENABLED",
   reaction: "REACTION_LOG_ENABLED",
+  temp_dump: "TEMP_CHANNEL_DUMP_ENABLED",
+  temp_voice: "TEMP_CHANNEL_DUMP_ENABLED",
 };
 
 let writeQueue = Promise.resolve();
@@ -82,6 +88,7 @@ function normalizeGuildSettings(rawSettings = {}) {
     MESSAGE_EDIT_LOG_CHANNEL_ID: messageEditChannelId,
     VOICE_RENAME_LOG_CHANNEL_ID: voiceRenameChannelId,
     REACTION_LOG_CHANNEL_ID: reactionChannelId,
+    TEMP_CHANNEL_DUMP_CHANNEL_ID: rawSettings.TEMP_CHANNEL_DUMP_CHANNEL_ID ?? null,
     VOICE_LOG_ENABLED: voiceLogEnabled,
     MESSAGE_DELETE_LOG_ENABLED: messageDeleteEnabled,
     MESSAGE_EDIT_LOG_ENABLED: messageEditEnabled,
@@ -93,7 +100,13 @@ function normalizeGuildSettings(rawSettings = {}) {
       typeof rawSettings.REACTION_LOG_ENABLED === "boolean"
         ? rawSettings.REACTION_LOG_ENABLED
         : false,
-    SELECTED_LOG_TYPE: normalizeSelectedLogType(rawSettings.SELECTED_LOG_TYPE),
+    TEMP_CHANNEL_DUMP_ENABLED:
+      typeof rawSettings.TEMP_CHANNEL_DUMP_ENABLED === "boolean"
+        ? rawSettings.TEMP_CHANNEL_DUMP_ENABLED
+        : false,
+    SELECTED_LOG_TYPE: normalizeSelectedLogType(
+      rawSettings.SELECTED_LOG_TYPE === "temp_dump" ? "temp_voice" : rawSettings.SELECTED_LOG_TYPE,
+    ),
   };
 }
 
@@ -138,11 +151,13 @@ async function setGuildSettings(guildId, patch) {
       MESSAGE_EDIT_LOG_CHANNEL_ID: null,
       VOICE_RENAME_LOG_CHANNEL_ID: null,
       REACTION_LOG_CHANNEL_ID: null,
+      TEMP_CHANNEL_DUMP_CHANNEL_ID: null,
       VOICE_LOG_ENABLED: false,
       MESSAGE_DELETE_LOG_ENABLED: false,
       MESSAGE_EDIT_LOG_ENABLED: false,
       VOICE_RENAME_LOG_ENABLED: false,
       REACTION_LOG_ENABLED: false,
+      TEMP_CHANNEL_DUMP_ENABLED: false,
       SELECTED_LOG_TYPE: "join",
     };
 

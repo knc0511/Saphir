@@ -8,12 +8,13 @@ const DATA_FILE = path.join(RAILRA_ROOT_DIR, "data", "voiceTempSettings.json");
 const DEFAULT_DATA = { guilds: {} };
 let writeQueue = Promise.resolve();
 
-const createDefaultGuildState = () => ({ triggers: {}, tempChannels: {} });
+const createDefaultGuildState = () => ({ triggers: {}, tempChannels: {}, numberReservations: {} });
 
 function normalizeGuildState(raw = {}) {
   return {
     triggers: raw.triggers && typeof raw.triggers === "object" ? raw.triggers : {},
     tempChannels: raw.tempChannels && typeof raw.tempChannels === "object" ? raw.tempChannels : {},
+    numberReservations: raw.numberReservations && typeof raw.numberReservations === "object" ? raw.numberReservations : {},
   };
 }
 
@@ -64,6 +65,7 @@ async function setVoiceTempChannel(guildId, channelId, enabled) {
 async function addCreatedTempChannel(guildId, channelId, metadata = {}) {
   return updateGuildState(guildId, (state) => {
     state.tempChannels[channelId] = {
+      number: metadata.number ?? null,
       parentId: metadata.parentId ?? null,
       ownerId: metadata.ownerId ?? null,
       disabled: Boolean(metadata.disabled),
@@ -73,8 +75,66 @@ async function addCreatedTempChannel(guildId, channelId, metadata = {}) {
   });
 }
 
+async function reserveTempChannelNumber(guildId, reservationId) {
+  const state = await updateGuildState(guildId, (state) => {
+    const used = new Set([
+      ...Object.values(state.tempChannels).map((channel) => channel.number).filter(Boolean),
+      ...Object.values(state.numberReservations),
+    ]);
+    if (used.size >= 1000) throw new Error("사용 가능한 임시통화방 번호가 없습니다.");
+    let number;
+    do { number = String(Math.floor(Math.random() * 1000)).padStart(3, "0"); } while (used.has(number));
+    state.numberReservations[reservationId] = number;
+    return state;
+  });
+  return state.numberReservations[reservationId];
+}
+
+async function releaseTempChannelNumber(guildId, reservationId) {
+  return updateGuildState(guildId, (state) => {
+    delete state.numberReservations[reservationId];
+    return state;
+  });
+}
+
 async function removeCreatedTempChannel(guildId, channelId) {
   return updateGuildState(guildId, (state) => { delete state.tempChannels[channelId]; return state; });
+}
+
+function isMissingChannelError(error) {
+  return error?.code === 10003 || error?.rawError?.code === 10003;
+}
+
+async function cleanupMissingTempChannels(client) {
+  const data = await readData();
+  const results = { checked: 0, removed: 0, retained: 0 };
+
+  for (const [guildId, rawState] of Object.entries(data.guilds)) {
+    const state = normalizeGuildState(rawState);
+    for (const channelId of Object.keys(state.tempChannels)) {
+      results.checked += 1;
+      try {
+        const channel = await client.channels.fetch(channelId, { force: true });
+        if (channel?.guild?.id === guildId || (!channel?.guild && channel)) {
+          results.retained += 1;
+          continue;
+        }
+
+        await removeCreatedTempChannel(guildId, channelId);
+        results.removed += 1;
+      } catch (error) {
+        if (isMissingChannelError(error)) {
+          await removeCreatedTempChannel(guildId, channelId);
+          results.removed += 1;
+        } else {
+          results.retained += 1;
+          console.error(`임시통화방 상태 확인 실패 (guild=${guildId}, channel=${channelId}):`, error);
+        }
+      }
+    }
+  }
+
+  return results;
 }
 
 async function setTempChannelDisabled(guildId, channelId, disabled) {
@@ -131,4 +191,4 @@ async function handleVoiceTempSettingComponent(interaction) {
   await interaction.update(buildPanel(updated, channelId));
 }
 
-module.exports = { registerVoiceTempSettingCommand, handleVoiceTempSetting, handleVoiceTempSettingComponent, getVoiceTempSettings, setVoiceTempChannel, addCreatedTempChannel, removeCreatedTempChannel, setTempChannelDisabled, setTempDumpState, isTempTriggerChannel, isCreatedTempChannel, isTempChannelDisabled, isTempDumpPendingChannel, isTempDumpCompletedChannel };
+module.exports = { registerVoiceTempSettingCommand, handleVoiceTempSetting, handleVoiceTempSettingComponent, getVoiceTempSettings, setVoiceTempChannel, reserveTempChannelNumber, releaseTempChannelNumber, addCreatedTempChannel, removeCreatedTempChannel, cleanupMissingTempChannels, setTempChannelDisabled, setTempDumpState, isTempTriggerChannel, isCreatedTempChannel, isTempChannelDisabled, isTempDumpPendingChannel, isTempDumpCompletedChannel };

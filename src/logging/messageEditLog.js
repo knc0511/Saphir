@@ -2,9 +2,9 @@
 const { getGuildSettings } = require("../infrastructure/storage");
 const { isAutomationMessage } = require("../utils/logGuards");
 
-const { buildCustomEmojiPreviewComponent } = require("./media/emojiUtils");
-const { extractAttachments, formatAttachmentSection } = require("./media/fileUtils");
-const { extractStickers, resolveStickerDetails, formatStickerSection } = require("./media/stickerUtils");
+const { buildCustomEmojiPreviewComponent } = require("../lib/media/emojiUtils");
+const { extractAttachments, formatAttachmentSection } = require("../lib/media/fileUtils");
+const { extractStickers, resolveStickerDetails, formatStickerSection } = require("../lib/media/stickerUtils");
 
 const MAX_MESSAGE_CONTENT_LENGTH = 500;
 

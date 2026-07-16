@@ -14,6 +14,7 @@ const {
   logDevelopmentSlashCommands,
 } = require("../console/developmentConsole");
 const { version } = require("../../package.json");
+const { cleanupMissingTempChannels } = require("../commands/voiceTempSettingHandler");
 
 function startRailRa() {
   const client = createRailRaClient();
@@ -25,6 +26,15 @@ function startRailRa() {
     const activity = readyClient.presence?.activities?.[0] || null;
 
     try {
+      try {
+        const cleanup = await cleanupMissingTempChannels(readyClient);
+        if (isDevelopmentMode()) {
+          logDevelopmentInfo(`temp channel cleanup checked=${cleanup.checked} removed=${cleanup.removed} retained=${cleanup.retained}`);
+        }
+      } catch (error) {
+        console.error("임시통화방 재시작 상태 정리 실패:", error);
+      }
+
       if (isDevelopmentMode()) {
         logDevelopmentBoot(`client ready user=${readyClient.user.tag} guilds=${readyClient.guilds.cache.size}`);
         logDevelopmentInfo(`presence status=${readyClient.presence?.status || "idle"}`);
