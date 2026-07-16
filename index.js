@@ -10,4 +10,7 @@ if (!process.env.TOKEN) {
   throw new Error(".env 파일에 TOKEN을 설정하세요.");
 }
 
-require("./src/app/bootstrap").startRailRa();
+require("./src/app/bootstrap").startRailRa().catch((error) => {
+  console.error("RailRa startup failed:", error);
+  process.exitCode = 1;
+});

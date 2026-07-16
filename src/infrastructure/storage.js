@@ -2,7 +2,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 
 const RAILRA_ROOT_DIR = process.env.RAILRA_ROOT_DIR ?? path.join(__dirname, "..", "..");
-const DATA_DIR = path.join(RAILRA_ROOT_DIR, "data");
+const DATA_DIR = path.join(RAILRA_ROOT_DIR, "data", "settings");
 const DATA_FILE = path.join(DATA_DIR, "logsettings.json");
 
 const VALID_SELECTED_LOG_TYPES = new Set([
@@ -12,27 +12,29 @@ const VALID_SELECTED_LOG_TYPES = new Set([
   "message_edit",
   "voice_rename",
   "reaction",
+  "temp_dump",
+  "temp_voice",
 ]);
 
-const LOG_TYPE_CHANNEL_KEYS = {
-  join: "VOICE_LOG_CHANNEL_ID",
-  leave: "VOICE_LOG_CHANNEL_ID",
-  message_delete: "MESSAGE_DELETE_LOG_CHANNEL_ID",
-  message_edit: "MESSAGE_EDIT_LOG_CHANNEL_ID",
-  voice_rename: "VOICE_RENAME_LOG_CHANNEL_ID",
-  reaction: "REACTION_LOG_CHANNEL_ID",
-};
-
-const LOG_TYPE_ENABLED_KEYS = {
-  join: "VOICE_LOG_ENABLED",
-  leave: "VOICE_LOG_ENABLED",
-  message_delete: "MESSAGE_DELETE_LOG_ENABLED",
-  message_edit: "MESSAGE_EDIT_LOG_ENABLED",
-  voice_rename: "VOICE_RENAME_LOG_ENABLED",
-  reaction: "REACTION_LOG_ENABLED",
-};
-
 let writeQueue = Promise.resolve();
+let settingsCache = null;
+let settingsLoadPromise = null;
+
+async function atomicWriteFile(filePath, content) {
+  const dir = path.dirname(filePath);
+  const tempPath = path.join(dir, `${path.basename(filePath)}.${process.pid}.${Date.now()}.tmp`);
+
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(tempPath, content, "utf8");
+
+  const file = await fs.stat(tempPath);
+  if (!file.isFile() || file.size === 0) {
+    await fs.rm(tempPath, { force: true }).catch(() => {});
+    throw new Error(`atomic write validation failed for ${filePath}`);
+  }
+
+  await fs.rename(tempPath, filePath);
+}
 
 function withWriteLock(operation) {
   const next = writeQueue.then(operation, operation);
@@ -46,8 +48,12 @@ async function ensureDataFile() {
   try {
     await fs.access(DATA_FILE);
   } catch {
-    await fs.writeFile(DATA_FILE, JSON.stringify({ guilds: {} }, null, 2), "utf8");
+    await atomicWriteFile(DATA_FILE, `${JSON.stringify({ guilds: {} }, null, 2)}\n`);
   }
+}
+
+function createDefaultSettingsData() {
+  return { guilds: {} };
 }
 
 function normalizeSelectedLogType(value) {
@@ -82,6 +88,7 @@ function normalizeGuildSettings(rawSettings = {}) {
     MESSAGE_EDIT_LOG_CHANNEL_ID: messageEditChannelId,
     VOICE_RENAME_LOG_CHANNEL_ID: voiceRenameChannelId,
     REACTION_LOG_CHANNEL_ID: reactionChannelId,
+    TEMP_CHANNEL_DUMP_CHANNEL_ID: rawSettings.TEMP_CHANNEL_DUMP_CHANNEL_ID ?? null,
     VOICE_LOG_ENABLED: voiceLogEnabled,
     MESSAGE_DELETE_LOG_ENABLED: messageDeleteEnabled,
     MESSAGE_EDIT_LOG_ENABLED: messageEditEnabled,
@@ -93,56 +100,79 @@ function normalizeGuildSettings(rawSettings = {}) {
       typeof rawSettings.REACTION_LOG_ENABLED === "boolean"
         ? rawSettings.REACTION_LOG_ENABLED
         : false,
-    SELECTED_LOG_TYPE: normalizeSelectedLogType(rawSettings.SELECTED_LOG_TYPE),
+    TEMP_CHANNEL_DUMP_ENABLED:
+      typeof rawSettings.TEMP_CHANNEL_DUMP_ENABLED === "boolean"
+        ? rawSettings.TEMP_CHANNEL_DUMP_ENABLED
+        : false,
+    SELECTED_LOG_TYPE: normalizeSelectedLogType(
+      rawSettings.SELECTED_LOG_TYPE === "temp_dump" ? "temp_voice" : rawSettings.SELECTED_LOG_TYPE,
+    ),
   };
 }
 
-async function readAllSettings() {
-  await ensureDataFile();
+async function loadAllSettings() {
+  if (settingsCache) return settingsCache;
+  if (!settingsLoadPromise) {
+    settingsLoadPromise = (async () => {
+      await ensureDataFile();
 
-  try {
-    const raw = await fs.readFile(DATA_FILE, "utf8");
-    const parsed = JSON.parse(raw);
+      try {
+        const raw = await fs.readFile(DATA_FILE, "utf8");
+        const parsed = JSON.parse(raw);
+        const guilds = parsed.guilds && typeof parsed.guilds === "object" ? parsed.guilds : {};
+        const normalizedGuilds = {};
+        for (const [guildId, guildSettings] of Object.entries(guilds)) {
+          normalizedGuilds[guildId] = normalizeGuildSettings(guildSettings);
+        }
+        settingsCache = { guilds: normalizedGuilds };
+      } catch {
+        settingsCache = createDefaultSettingsData();
+      }
 
-    if (!parsed.guilds || typeof parsed.guilds !== "object") {
-      return { guilds: {} };
-    }
-
-    const normalizedGuilds = {};
-    for (const [guildId, guildSettings] of Object.entries(parsed.guilds)) {
-      normalizedGuilds[guildId] = normalizeGuildSettings(guildSettings);
-    }
-
-    return { guilds: normalizedGuilds };
-  } catch {
-    return { guilds: {} };
+      return settingsCache;
+    })();
   }
+
+  return settingsLoadPromise;
 }
 
 async function writeAllSettings(data) {
   await ensureDataFile();
-  await fs.writeFile(DATA_FILE, JSON.stringify(data, null, 2), "utf8");
+  await atomicWriteFile(DATA_FILE, `${JSON.stringify(data, null, 2)}\n`);
+}
+
+async function initializeStorage() {
+  await loadAllSettings();
+  return settingsCache;
+}
+
+async function reloadStorage() {
+  settingsCache = null;
+  settingsLoadPromise = null;
+  return initializeStorage();
 }
 
 async function getGuildSettings(guildId) {
-  const data = await readAllSettings();
+  const data = await loadAllSettings();
   return data.guilds[guildId] ?? null;
 }
 
 async function setGuildSettings(guildId, patch) {
   return withWriteLock(async () => {
-    const data = await readAllSettings();
+    const data = await loadAllSettings();
     const current = data.guilds[guildId] ?? {
       VOICE_LOG_CHANNEL_ID: null,
       MESSAGE_DELETE_LOG_CHANNEL_ID: null,
       MESSAGE_EDIT_LOG_CHANNEL_ID: null,
       VOICE_RENAME_LOG_CHANNEL_ID: null,
       REACTION_LOG_CHANNEL_ID: null,
+      TEMP_CHANNEL_DUMP_CHANNEL_ID: null,
       VOICE_LOG_ENABLED: false,
       MESSAGE_DELETE_LOG_ENABLED: false,
       MESSAGE_EDIT_LOG_ENABLED: false,
       VOICE_RENAME_LOG_ENABLED: false,
       REACTION_LOG_ENABLED: false,
+      TEMP_CHANNEL_DUMP_ENABLED: false,
       SELECTED_LOG_TYPE: "join",
     };
 
@@ -160,15 +190,15 @@ async function setSelectedLogType(guildId, selectedLogType) {
   return setGuildSettings(guildId, { SELECTED_LOG_TYPE: selectedLogType });
 }
 
-function getLogChannelIdForType(settings, logType) {
-  const key = LOG_TYPE_CHANNEL_KEYS[logType];
-  if (!key) return null;
-  return settings?.[key] ?? null;
-}
-
 module.exports = {
+  initializeStorage,
+  reloadStorage,
   getGuildSettings,
   setGuildSettings,
   setSelectedLogType,
-  getLogChannelIdForType,
+  normalizeGuildSettings,
+  normalizeSelectedLogType,
+  __test__: {
+    atomicWriteFile,
+  },
 };

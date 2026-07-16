@@ -11,16 +11,14 @@ function extractCustomEmojis(content) {
 
   const emojis = [];
   let match;
-
   while ((match = CUSTOM_EMOJI_REGEX.exec(content)) !== null) {
     emojis.push({
       raw: match[0],
-      name: match.groups?.name ?? "unknown",
+      name: match.groups?.name ?? "알 수 없음",
       id: match.groups?.id ?? null,
       animated: match.groups?.animated === "a",
     });
   }
-
   CUSTOM_EMOJI_REGEX.lastIndex = 0;
   return emojis;
 }
@@ -29,28 +27,15 @@ function formatEmojiStateLabel(emoji) {
   return emoji.animated ? "동적" : "정적";
 }
 
-function formatCustomEmojiSection(content) {
-  const emojis = extractCustomEmojis(content);
-  if (!emojis.length) return null;
-
-  const lines = emojis.slice(0, 10).map((emoji) => {
-    const url = buildCustomEmojiUrl(emoji);
-    return `${emoji.raw} -> ${emoji.name} (${emoji.animated ? "animated" : "static"})\n${url}`;
-  });
-
-  return ["**커스텀 이모지 " + emojis.length + "개**", "> " + lines.join("\n\n")];
-}
-
 function buildCustomEmojiPreviewComponent(content) {
   const emojis = extractCustomEmojis(content);
   if (!emojis.length) return null;
 
   const firstEmoji = emojis[0];
   const previewUrl = buildCustomEmojiUrl(firstEmoji);
-  const summary =
-    emojis.length === 1
-      ? `> ${firstEmoji.raw} -> ${firstEmoji.name} (${formatEmojiStateLabel(firstEmoji)})`
-      : `> ${firstEmoji.raw} -> ${firstEmoji.name} (${formatEmojiStateLabel(firstEmoji)})\n> 외 ${emojis.length - 1}개`;
+  const summary = emojis.length === 1
+    ? `> ${firstEmoji.raw} -> ${firstEmoji.name} (${formatEmojiStateLabel(firstEmoji)})`
+    : `> ${firstEmoji.raw} -> ${firstEmoji.name} (${formatEmojiStateLabel(firstEmoji)})\n> 외 ${emojis.length - 1}개`;
 
   return {
     type: ComponentType.Section,
@@ -69,6 +54,5 @@ function buildCustomEmojiPreviewComponent(content) {
 module.exports = {
   buildCustomEmojiUrl,
   extractCustomEmojis,
-  formatCustomEmojiSection,
   buildCustomEmojiPreviewComponent,
 };

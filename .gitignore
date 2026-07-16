@@ -1,4 +1,11 @@
+# Sensitive information
 /.env
-/data/voiceTempSettings.json
+
+# Runtime data files
+/data/settings/*.json
+/data/cache/*.json
+/data/dumps/*.txt
+
+# Node.js dependencies
 /node_modules
 /package-lock.json

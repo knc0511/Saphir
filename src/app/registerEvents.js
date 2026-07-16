@@ -1,25 +1,19 @@
-const registerVoiceJoinLog = require("../voice/voiceJoinLog");
-const registerVoiceLeaveLog = require("../voice/voiceLeaveLog");
-const registerVoiceMoveLog = require("../voice/voiceMoveLog");
-const registerVoiceTempCreateLog = require("../voice/tempchannel/TempCreate");
-const registerVoiceTempDeleteLog = require("../voice/tempchannel/TempDelete");
-const registerVoiceTempLog = require("../voice/tempchannel/TempLog");
-const registerMessageDeleteLog = require("../message/messageDeleteLog");
-const registerMessageEditLog = require("../message/messageEditLog");
-const registerReactionAddLog = require("../reaction/reactionAddLog");
-const registerReactionRemoveLog = require("../reaction/reactionRemoveLog");
+const registerVoiceLog = require("../logging/voiceLog");
+const registerVoiceTempCreateLog = require("../tempvoicechannel/TempCreate");
+const registerVoiceTempDeleteLog = require("../tempvoicechannel/TempDelete");
+const registerTempEventLogger = require("../tempvoicechannel/TempEventLogger");
+const registerMessageDeleteLog = require("../logging/messageDeleteLog");
+const registerMessageEditLog = require("../logging/messageEditLog");
+const registerReactionLog = require("../reaction/reactionLog");
 
 function registerEventHandlers(client) {
-  registerVoiceJoinLog(client);
-  registerVoiceLeaveLog(client);
-  registerVoiceMoveLog(client);
+  registerVoiceLog(client);
   registerVoiceTempCreateLog(client);
   registerVoiceTempDeleteLog(client);
-  registerVoiceTempLog(client);
+  registerTempEventLogger(client);
   registerMessageDeleteLog(client);
   registerMessageEditLog(client);
-  registerReactionAddLog(client);
-  registerReactionRemoveLog(client);
+  registerReactionLog(client);
 }
 
 module.exports = { registerEventHandlers };

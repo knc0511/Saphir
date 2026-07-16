@@ -18,6 +18,8 @@ const DEFAULT_SETTINGS = {
   MESSAGE_EDIT_LOG_ENABLED: false,
   VOICE_RENAME_LOG_ENABLED: false,
   REACTION_LOG_ENABLED: false,
+  TEMP_CHANNEL_DUMP_CHANNEL_ID: null,
+  TEMP_CHANNEL_DUMP_ENABLED: false,
   SELECTED_LOG_TYPE: "join",
 };
 
@@ -30,6 +32,7 @@ function getSelectedLabel(selectedLogType) {
   if (selectedLogType === "message_edit") return "메시지 수정 로그";
   if (selectedLogType === "voice_rename") return "통화방 이름변경 로그";
   if (selectedLogType === "reaction") return "반응 추가/제거 로그";
+  if (selectedLogType === "temp_voice" || selectedLogType === "temp_dump") return "파일전용";
   return "통화방 입퇴장 로그";
 }
 
@@ -38,6 +41,7 @@ function getEnabledState(settings) {
   if (settings.SELECTED_LOG_TYPE === "message_edit") return settings.MESSAGE_EDIT_LOG_ENABLED;
   if (settings.SELECTED_LOG_TYPE === "voice_rename") return settings.VOICE_RENAME_LOG_ENABLED;
   if (settings.SELECTED_LOG_TYPE === "reaction") return settings.REACTION_LOG_ENABLED;
+  if (settings.SELECTED_LOG_TYPE === "temp_voice" || settings.SELECTED_LOG_TYPE === "temp_dump") return settings.TEMP_CHANNEL_DUMP_ENABLED;
   return settings.VOICE_LOG_ENABLED;
 }
 
@@ -95,6 +99,12 @@ function buildPanel(settings, contextChannelId) {
           description: "반응 추가/제거 로그를 설정합니다.",
           default: selectedType === "reaction",
         },
+        {
+          label: "파일전용",
+          value: "temp_voice",
+          description: "임시통화방 추출 파일 업로드만 설정합니다.",
+          default: selectedType === "temp_voice" || selectedType === "temp_dump",
+        },
       ),
   );
 
@@ -124,6 +134,7 @@ function buildPanel(settings, contextChannelId) {
               formatStatus("메시지 수정", settings.MESSAGE_EDIT_LOG_ENABLED, settings.MESSAGE_EDIT_LOG_CHANNEL_ID),
               formatStatus("통화방 이름변경", settings.VOICE_RENAME_LOG_ENABLED, settings.VOICE_RENAME_LOG_CHANNEL_ID),
               formatStatus("반응 추가/제거", settings.REACTION_LOG_ENABLED, settings.REACTION_LOG_CHANNEL_ID),
+              formatStatus("파일전용", settings.TEMP_CHANNEL_DUMP_ENABLED, settings.TEMP_CHANNEL_DUMP_CHANNEL_ID),
             ].join("\n"),
           },
           { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
@@ -135,15 +146,10 @@ function buildPanel(settings, contextChannelId) {
   };
 }
 
-async function registerLogSettingCommand(client) {
-  if (!client.application) return;
-  console.log("◇ logsetting 명령어를 등록했습니다.");
-}
-
 async function handleLogSetting(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const current = (await getGuildSettings(interaction.guildId)) ?? getDefaultSettings();
   const channelId = interaction.options.getChannel("채널")?.id ?? interaction.channelId;
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   await interaction.editReply(await buildPanel(current, channelId));
 }
 
@@ -170,6 +176,8 @@ async function handleLogSettingComponent(interaction) {
           ? "VOICE_RENAME_LOG_CHANNEL_ID"
           : logType === "reaction"
             ? "REACTION_LOG_CHANNEL_ID"
+        : logType === "temp_voice" || logType === "temp_dump"
+              ? "TEMP_CHANNEL_DUMP_CHANNEL_ID"
             : "VOICE_LOG_CHANNEL_ID";
 
   const enabledKey =
@@ -181,6 +189,8 @@ async function handleLogSettingComponent(interaction) {
           ? "VOICE_RENAME_LOG_ENABLED"
           : logType === "reaction"
             ? "REACTION_LOG_ENABLED"
+            : logType === "temp_voice" || logType === "temp_dump"
+              ? "TEMP_CHANNEL_DUMP_ENABLED"
             : "VOICE_LOG_ENABLED";
 
   const patch = enabled
@@ -199,7 +209,6 @@ async function handleLogSettingComponent(interaction) {
 
 module.exports = {
   commandData: require("./logsettingCommand").commandData,
-  registerLogSettingCommand,
   handleLogSetting,
   handleLogSettingComponent,
 };

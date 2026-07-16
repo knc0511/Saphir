@@ -11,7 +11,7 @@ const {
   logDevelopmentInteractionStart,
   logDevelopmentInteractionFinish,
   logDevelopmentInteractionError,
-} = require("../console/developmentConsole");
+} = require("../console/consoleOutput");
 
 const commandHandlers = new Map([
   ["로그설정", handleLogSetting],
@@ -26,19 +26,21 @@ const componentHandlers = [
 async function replyUnhandledInteraction(interaction) {
   if (interaction.replied || interaction.deferred) return;
 
-  await interaction.reply({
-    content: "처리할 수 없는 상호작용이에요. 새로고침 후 다시 시도해 주세요.",
-    ephemeral: true,
-  });
+  try {
+    await interaction.reply({
+      content: "처리되지 않은 상호작용입니다. 다시 시도해 주세요.",
+      ephemeral: true,
+    });
+  } catch (error) {
+    if (error?.code !== 10062 && error?.code !== 40060) throw error;
+  }
 }
 
 function createInteractionRouter() {
   return async function routeInteraction(interaction) {
     const devMode = isDevelopmentMode();
 
-    if (devMode) {
-      logDevelopmentInteractionStart(interaction);
-    }
+    if (devMode) logDevelopmentInteractionStart(interaction);
 
     try {
       if (interaction.isChatInputCommand()) {
@@ -55,9 +57,7 @@ function createInteractionRouter() {
       }
 
       if (interaction.isStringSelectMenu() || interaction.isButton()) {
-        const handlerEntry = componentHandlers.find(([prefix]) =>
-          interaction.customId.startsWith(prefix),
-        );
+        const handlerEntry = componentHandlers.find(([prefix]) => interaction.customId.startsWith(prefix));
         if (!handlerEntry) {
           await replyUnhandledInteraction(interaction);
           if (devMode) logDevelopmentInteractionFinish(interaction, "unhandled-component");
@@ -65,9 +65,7 @@ function createInteractionRouter() {
         }
 
         const result = await handlerEntry[1](interaction);
-        if (devMode) {
-          logDevelopmentInteractionFinish(interaction, `component:${handlerEntry[0]}`);
-        }
+        if (devMode) logDevelopmentInteractionFinish(interaction, `component:${handlerEntry[0]}`);
         return result;
       }
 

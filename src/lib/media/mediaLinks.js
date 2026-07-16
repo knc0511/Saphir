@@ -1,5 +1,5 @@
 const { buildCustomEmojiUrl, extractCustomEmojis } = require("./emojiUtils");
-const { extractAttachments, formatAttachmentSection } = require("./fileUtils");
+const { extractAttachments } = require("./fileUtils");
 const { extractStickers, resolveStickerDetails, formatStickerSection } = require("./stickerUtils");
 
 function formatLinkedListSection(title, items) {
@@ -29,7 +29,7 @@ function formatAttachmentLinks(message) {
     return attachment.url ? `[${label}](${attachment.url})` : label;
   });
 
-  return formatLinkedListSection("첨부파일", links);
+  return formatLinkedListSection("첨부 파일", links);
 }
 
 async function formatStickerLinks(message, guild) {
