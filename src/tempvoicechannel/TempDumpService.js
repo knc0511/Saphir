@@ -262,6 +262,7 @@ module.exports = {
   __test__: {
     DUMP_SKIP_REASON_NOT_CONFIGURED,
     cleanupDumpFiles,
+    downloadMessageAttachments,
     isDumpLogConfigured,
   },
 };

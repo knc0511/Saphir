@@ -15,7 +15,7 @@ const {
 const { version } = require("../../package.json");
 const { cleanupMissingTempChannels, initializeVoiceTempSettings } = require("../commands/voiceTempSettingHandler");
 const { initializeStorage } = require("../infrastructure/storage");
-const { reprocessPendingTempCleanups } = require("../tempvoicechannel/TempCleanupService");
+const { reprocessPendingTempCleanups, startTempOrphanChannelMonitor } = require("../tempvoicechannel/TempCleanupService");
 const { startDiscordRestWarmup } = require("./restConnection");
 
 async function startRailRa() {
@@ -43,6 +43,11 @@ async function startRailRa() {
     startDiscordRestWarmup(readyClient, {
       logger: (...args) => {
         if (isDevelopmentMode()) console.warn(...args);
+      },
+    });
+    startTempOrphanChannelMonitor(readyClient, {
+      logger: (...args) => {
+        if (isDevelopmentMode()) logDevelopmentInfo(args.map((arg) => String(arg?.message ?? arg)).join(" "));
       },
     });
     const activity = readyClient.presence?.activities?.[0] || null;

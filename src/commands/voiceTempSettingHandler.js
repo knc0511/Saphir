@@ -255,6 +255,18 @@ async function getPendingTempCleanupChannels() {
   return pending;
 }
 
+async function getTrackedTempChannels() {
+  const data = await readData();
+  const tracked = [];
+  for (const [guildId, rawState] of Object.entries(data.guilds)) {
+    const state = normalizeGuildState(rawState);
+    for (const [channelId, rawChannel] of Object.entries(state.tempChannels)) {
+      tracked.push({ guildId, channelId, channel: normalizeTempChannelState(rawChannel) });
+    }
+  }
+  return tracked;
+}
+
 function isMissingChannelError(error) {
   return error?.code === 10003 || error?.rawError?.code === 10003;
 }
@@ -370,6 +382,7 @@ module.exports = {
   withChannelLock,
   setTempCleanupState,
   getPendingTempCleanupChannels,
+  getTrackedTempChannels,
   __test__: {
     atomicWriteData,
     loadDataFile,

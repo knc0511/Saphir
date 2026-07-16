@@ -1,10 +1,156 @@
 const {
   getVoiceTempSettings,
   getPendingTempCleanupChannels,
+  getTrackedTempChannels,
   removeCreatedTempChannel,
   setTempCleanupState,
+  withChannelLock,
 } = require("../commands/voiceTempSettingHandler");
 const { dumpTempChannel } = require("./TempDumpService");
+
+const orphanMonitorTimers = new WeakMap();
+
+function isMissingChannelError(error) {
+  return error?.code === 10003 || error?.rawError?.code === 10003;
+}
+
+async function cleanupEmptyTrackedChannel(client, item, dependencies = {}) {
+  const dumpChannel = dependencies.dumpTempChannel ?? dumpTempChannel;
+  const removeChannel = dependencies.removeCreatedTempChannel ?? removeCreatedTempChannel;
+  const setCleanupState = dependencies.setTempCleanupState ?? setTempCleanupState;
+  const getSettings = dependencies.getVoiceTempSettings ?? getVoiceTempSettings;
+  const { guildId, channelId, channel, discordChannel } = item;
+
+  await setCleanupState(guildId, channelId, {
+    cleanupPending: true,
+    cleanupState: "pending",
+    cleanupRetryCount: (channel.cleanupRetryCount ?? 0) + 1,
+    cleanupLastError: null,
+  }).catch(() => {});
+
+  try {
+    const currentSettings = await getSettings(guildId);
+    const currentMeta = currentSettings.tempChannels?.[channelId] ?? channel;
+    if (currentMeta?.dump?.state !== "completed") {
+      await dumpChannel(client, guildId, channelId, {
+        deletedAt: Math.floor(Date.now() / 1000),
+        initialName: currentMeta?.number ? `${currentMeta.number} 임시 통화방` : "알 수 없음",
+        finalName: discordChannel.name ?? "알 수 없음",
+        ownerId: currentMeta?.ownerId ?? null,
+      });
+    }
+
+    const latestChannel = await client.channels.fetch(channelId, { force: true }).catch(() => null);
+    if (latestChannel?.members?.size > 0) {
+      await setCleanupState(guildId, channelId, { cleanupPending: false, cleanupState: "none", cleanupLastError: null }).catch(() => {});
+      return "retained";
+    }
+
+    await (latestChannel ?? discordChannel).delete("임시 통화방 고아 채널 정리");
+    await removeChannel(guildId, channelId);
+    return "deleted";
+  } catch (error) {
+    await setCleanupState(guildId, channelId, {
+      cleanupPending: true,
+      cleanupState: "failed",
+      cleanupLastFailedAt: Date.now(),
+      cleanupLastError: String(error?.message ?? error),
+    }).catch(() => {});
+    return "failed";
+  }
+}
+
+async function sweepTrackedTempChannels(client, dependencies = {}) {
+  const getTracked = dependencies.getTrackedTempChannels ?? getTrackedTempChannels;
+  const removeChannel = dependencies.removeCreatedTempChannel ?? removeCreatedTempChannel;
+  const lockChannel = dependencies.withChannelLock ?? withChannelLock;
+  const tracked = await getTracked();
+  const results = { checked: tracked.length, removed: 0, deleted: 0, retained: 0, failed: 0 };
+
+  for (const item of tracked) {
+    const lockKey = `${item.guildId}:${item.channelId}`;
+    await lockChannel(lockKey, async () => {
+      let channel;
+      try {
+        channel = await client.channels.fetch(item.channelId, { force: true });
+      } catch (error) {
+        if (isMissingChannelError(error)) {
+          await removeChannel(item.guildId, item.channelId).catch(() => {});
+          results.removed += 1;
+        } else {
+          results.failed += 1;
+          await (dependencies.setTempCleanupState ?? setTempCleanupState)(item.guildId, item.channelId, {
+            cleanupPending: true,
+            cleanupState: "failed",
+            cleanupLastFailedAt: Date.now(),
+            cleanupLastError: String(error?.message ?? error),
+          }).catch(() => {});
+        }
+        return;
+      }
+
+      if (!channel || (channel.guild?.id && channel.guild.id !== item.guildId)) {
+        await removeChannel(item.guildId, item.channelId).catch(() => {});
+        results.removed += 1;
+        return;
+      }
+
+      if (channel.members?.size > 0) {
+        results.retained += 1;
+        return;
+      }
+
+      if (channel.members?.size !== 0) {
+        results.retained += 1;
+        return;
+      }
+
+      const outcome = await cleanupEmptyTrackedChannel(client, { ...item, discordChannel: channel }, dependencies);
+      if (outcome === "deleted") results.deleted += 1;
+      else if (outcome === "retained") results.retained += 1;
+      else results.failed += 1;
+    });
+  }
+
+  return results;
+}
+
+function startTempOrphanChannelMonitor(client, options = {}) {
+  if (orphanMonitorTimers.has(client)) return orphanMonitorTimers.get(client).timer;
+
+  const intervalMs = options.intervalMs ?? 30_000;
+  const logger = options.logger ?? null;
+  let running = false;
+
+  const runSweep = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const results = await sweepTrackedTempChannels(client, options.dependencies ?? {});
+      if (typeof logger === "function") {
+        logger(`temp orphan sweep checked=${results.checked} removed=${results.removed} deleted=${results.deleted} retained=${results.retained} failed=${results.failed}`);
+      }
+    } catch (error) {
+      if (typeof logger === "function") logger("temp orphan sweep failed", error);
+      else console.error("temp orphan sweep failed:", error);
+    } finally {
+      running = false;
+    }
+  };
+
+  const timer = setInterval(runSweep, intervalMs);
+  timer.unref?.();
+  orphanMonitorTimers.set(client, { timer, runSweep });
+  return timer;
+}
+
+function stopTempOrphanChannelMonitor(client) {
+  const entry = orphanMonitorTimers.get(client);
+  if (!entry) return false;
+  clearInterval(entry.timer);
+  orphanMonitorTimers.delete(client);
+  return true;
+}
 
 async function reprocessPendingTempCleanups(client) {
   const pending = await getPendingTempCleanupChannels();
@@ -78,4 +224,13 @@ async function reprocessPendingTempCleanups(client) {
   return results;
 }
 
-module.exports = { reprocessPendingTempCleanups };
+module.exports = {
+  reprocessPendingTempCleanups,
+  sweepTrackedTempChannels,
+  startTempOrphanChannelMonitor,
+  stopTempOrphanChannelMonitor,
+  __test__: {
+    cleanupEmptyTrackedChannel,
+    isMissingChannelError,
+  },
+};

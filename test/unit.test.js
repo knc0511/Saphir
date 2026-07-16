@@ -10,6 +10,7 @@ const messageEditLog = require("../src/logging/messageEditLog");
 const voiceLog = require("../src/logging/voiceLog");
 const reactionLog = require("../src/reaction/reactionLog");
 const tempDump = require("../src/tempvoicechannel/TempDumpService");
+const tempCleanup = require("../src/tempvoicechannel/TempCleanupService");
 const { acknowledgeInteraction } = require("../src/app/interactionRouter");
 const { createRailRaClient } = require("../src/app/createClient");
 const { startDiscordRestWarmup, stopDiscordRestWarmup } = require("../src/app/restConnection");
@@ -438,6 +439,224 @@ test("temp dump uploads configured dumps and removes the local file", async () =
     assert.deepEqual(states, ["pending", "completed"]);
     assert.equal(sent.length, 2);
     await assert.rejects(() => fs.access(result.path), (error) => error?.code === "ENOENT");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("temp dump downloads attachments, records metadata, and uploads files", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "railra-temp-dump-attachments-"));
+  const dumpDir = path.join(root, "dumps");
+  const channelId = "attachment-channel";
+  const states = [];
+  const sent = [];
+  let capturedDumpText = "";
+  const messages = new Map([
+    ["message-1", {
+      id: "message-1",
+      createdTimestamp: 1,
+      author: { tag: "user", id: "user-id" },
+      content: "file attached",
+      attachments: new Map([
+        ["attachment-1", {
+          id: "attachment-1",
+          name: "drive filenames.txt",
+          url: "https://cdn.example/drive_filenames.txt",
+          contentType: "text/plain",
+          size: 12,
+        }],
+      ]),
+      embeds: [],
+    }],
+  ]);
+  messages.last = () => messages.values().next().value;
+  const logChannel = {
+    isTextBased: () => true,
+    send: async (payload) => {
+      sent.push(payload);
+      if (payload.files?.length === 1 && payload.files[0].name === `${channelId}.txt`) {
+        capturedDumpText = await fs.readFile(payload.files[0].attachment, "utf8");
+      }
+    },
+  };
+  const sourceChannel = {
+    name: "temp",
+    isTextBased: () => true,
+    messages: {
+      fetch: async () => messages,
+    },
+    guild: {},
+  };
+
+  try {
+    const result = await tempDump.dumpTempChannel(
+      {
+        channels: {
+          fetch: async (id) => (id === "log-channel" ? logChannel : sourceChannel),
+        },
+      },
+      "guild",
+      channelId,
+      {},
+      {
+        dumpDir,
+        downloadAttachment: async () => Buffer.from("hello"),
+        getGuildSettings: async () => ({
+          TEMP_CHANNEL_DUMP_ENABLED: true,
+          TEMP_CHANNEL_DUMP_CHANNEL_ID: "log-channel",
+        }),
+        getVoiceTempSettings: async () => ({ tempChannels: {} }),
+        setTempDumpState: async (_guildId, _channelId, state) => { states.push(state); },
+      },
+    );
+
+    assert.equal(result.skipped, false);
+    assert.deepEqual(states, ["pending", "completed"]);
+    assert.match(capturedDumpText, /original: drive filenames\.txt/);
+    assert.match(capturedDumpText, /saved: message-1_1_drive_filenames\.txt/);
+    assert.match(capturedDumpText, /contentType: text\/plain/);
+    assert.match(capturedDumpText, /url: https:\/\/cdn\.example\/drive_filenames\.txt/);
+    assert.match(capturedDumpText, /status: downloaded/);
+    assert.equal(sent.length, 3);
+    assert.equal(sent[2].files.length, 1);
+    assert.equal(sent[2].files[0].name, "message-1_1_drive_filenames.txt");
+    await assert.rejects(() => fs.access(path.join(dumpDir, channelId)), (error) => error?.code === "ENOENT");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("temp dump uploads attachments in batches of ten", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "railra-temp-dump-attachment-batches-"));
+  const dumpDir = path.join(root, "dumps");
+  const channelId = "batch-channel";
+  const sent = [];
+  const attachments = new Map(
+    Array.from({ length: 11 }, (_value, index) => [
+      `attachment-${index}`,
+      {
+        id: `attachment-${index}`,
+        name: `file-${index}.txt`,
+        url: `https://cdn.example/file-${index}.txt`,
+        contentType: "text/plain",
+        size: 1,
+      },
+    ]),
+  );
+  const messages = new Map([
+    ["message-1", {
+      id: "message-1",
+      createdTimestamp: 1,
+      author: { tag: "user", id: "user-id" },
+      content: "many files",
+      attachments,
+      embeds: [],
+    }],
+  ]);
+  messages.last = () => messages.values().next().value;
+  const logChannel = {
+    isTextBased: () => true,
+    send: async (payload) => { sent.push(payload); },
+  };
+  const sourceChannel = {
+    name: "temp",
+    isTextBased: () => true,
+    messages: {
+      fetch: async () => messages,
+    },
+    guild: {},
+  };
+
+  try {
+    await tempDump.dumpTempChannel(
+      {
+        channels: {
+          fetch: async (id) => (id === "log-channel" ? logChannel : sourceChannel),
+        },
+      },
+      "guild",
+      channelId,
+      {},
+      {
+        dumpDir,
+        downloadAttachment: async () => Buffer.from("x"),
+        getGuildSettings: async () => ({
+          TEMP_CHANNEL_DUMP_ENABLED: true,
+          TEMP_CHANNEL_DUMP_CHANNEL_ID: "log-channel",
+        }),
+        getVoiceTempSettings: async () => ({ tempChannels: {} }),
+        setTempDumpState: async () => {},
+      },
+    );
+
+    assert.equal(sent.length, 4);
+    assert.equal(sent[2].files.length, 10);
+    assert.equal(sent[3].files.length, 1);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("temp dump fails and cleans attachment files when attachment download fails", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "railra-temp-dump-attachment-failure-"));
+  const dumpDir = path.join(root, "dumps");
+  const channelId = "failure-channel";
+  const states = [];
+  const messages = new Map([
+    ["message-1", {
+      id: "message-1",
+      createdTimestamp: 1,
+      author: { tag: "user", id: "user-id" },
+      content: "bad file",
+      attachments: new Map([
+        ["attachment-1", {
+          id: "attachment-1",
+          name: "bad.txt",
+          url: "https://cdn.example/bad.txt",
+          contentType: "text/plain",
+          size: 1,
+        }],
+      ]),
+      embeds: [],
+    }],
+  ]);
+  messages.last = () => messages.values().next().value;
+  const sourceChannel = {
+    name: "temp",
+    isTextBased: () => true,
+    messages: {
+      fetch: async () => messages,
+    },
+    guild: {},
+  };
+
+  try {
+    await assert.rejects(
+      () => tempDump.dumpTempChannel(
+        {
+          channels: {
+            fetch: async () => sourceChannel,
+          },
+        },
+        "guild",
+        channelId,
+        {},
+        {
+          dumpDir,
+          downloadAttachment: async () => { throw new Error("download failed"); },
+          getGuildSettings: async () => ({
+            TEMP_CHANNEL_DUMP_ENABLED: true,
+            TEMP_CHANNEL_DUMP_CHANNEL_ID: "log-channel",
+          }),
+          getVoiceTempSettings: async () => ({ tempChannels: {} }),
+          setTempDumpState: async (_guildId, _channelId, state) => { states.push(state); },
+        },
+      ),
+      /download failed/,
+    );
+
+    assert.deepEqual(states, ["pending", "failed"]);
+    await assert.rejects(() => fs.access(path.join(dumpDir, channelId)), (error) => error?.code === "ENOENT");
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
