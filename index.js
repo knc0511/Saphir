@@ -1,5 +1,10 @@
 process.env.RAILRA_ROOT_DIR = __dirname;
-require("dotenv").config();
+
+const runMode = process.env.npm_lifecycle_event === "dev" ? "development" : "production";
+process.env.RAILRA_RUN_MODE = runMode;
+process.env.NODE_ENV = runMode;
+
+require("dotenv").config({ quiet: true });
 
 if (!process.env.TOKEN) {
   throw new Error(".env 파일에 TOKEN을 설정하세요.");
