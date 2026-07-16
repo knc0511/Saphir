@@ -1,4 +1,4 @@
-const { Events } = require("discord.js");
+const { Events, MessageFlags } = require("discord.js");
 const { registerEventHandlers } = require("./registerEvents");
 const { registerSlashCommands } = require("./commandRegistry");
 const { createInteractionRouter } = require("./interactionRouter");
@@ -15,7 +15,8 @@ const {
 const { version } = require("../../package.json");
 const { cleanupMissingTempChannels, initializeVoiceTempSettings } = require("../commands/voiceTempSettingHandler");
 const { initializeStorage } = require("../infrastructure/storage");
-const { reprocessPendingTempCleanups } = require("../tempvoicechannel/TempCleanupService");
+const { reprocessPendingTempCleanups, startTempOrphanChannelMonitor } = require("../tempvoicechannel/TempCleanupService");
+const { startDiscordRestWarmup } = require("./restConnection");
 
 async function startRailRa() {
   const bootStartedAt = Date.now();
@@ -39,6 +40,16 @@ async function startRailRa() {
 
   client.once(Events.ClientReady, async (readyClient) => {
     applyIdlePresence(readyClient);
+    startDiscordRestWarmup(readyClient, {
+      logger: (...args) => {
+        if (isDevelopmentMode()) console.warn(...args);
+      },
+    });
+    startTempOrphanChannelMonitor(readyClient, {
+      logger: (...args) => {
+        if (isDevelopmentMode()) logDevelopmentInfo(args.map((arg) => String(arg?.message ?? arg)).join(" "));
+      },
+    });
     const activity = readyClient.presence?.activities?.[0] || null;
 
     try {
@@ -112,7 +123,7 @@ async function startRailRa() {
     } catch (error) {
       console.error("interaction handling failed:", error);
       if (interaction.replied || interaction.deferred) return;
-      await interaction.reply({ content: "interaction handling failed.", ephemeral: true }).catch((replyError) => {
+      await interaction.reply({ content: "interaction handling failed.", flags: MessageFlags.Ephemeral }).catch((replyError) => {
         if (replyError?.code !== 10062 && replyError?.code !== 40060) {
           console.error("interaction error reply failed:", replyError);
         }

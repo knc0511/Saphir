@@ -5,6 +5,7 @@ const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-a
 
 const RAILRA_ROOT_DIR = process.env.RAILRA_ROOT_DIR ?? path.join(__dirname, "..", "..");
 const DATA_FILE = path.join(RAILRA_ROOT_DIR, "data", "settings", "voiceTempSettings.json");
+const LEGACY_DATA_FILE = path.join(RAILRA_ROOT_DIR, "data", "voiceTempSettings.json");
 const DEFAULT_DATA = { guilds: {} };
 let writeQueue = Promise.resolve();
 let voiceTempCache = null;
@@ -48,41 +49,63 @@ function normalizeTempChannelState(raw = {}) {
   };
 }
 
+async function atomicWriteData(data, filePath = DATA_FILE) {
+  const dir = path.dirname(filePath);
+  const tempPath = path.join(dir, `${path.basename(filePath)}.${process.pid}.${Date.now()}.tmp`);
+
+  await fs.mkdir(dir, { recursive: true });
+  try {
+    await fs.writeFile(tempPath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+
+    const file = await fs.stat(tempPath);
+    if (!file.isFile() || file.size === 0) {
+      throw new Error("voice temp settings atomic write validation failed");
+    }
+
+    await fs.rename(tempPath, filePath);
+  } catch (error) {
+    await fs.rm(tempPath, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+async function loadDataFile(dataFile = DATA_FILE, legacyDataFile = LEGACY_DATA_FILE) {
+  let dataContent;
+  try {
+    dataContent = await fs.readFile(dataFile, "utf8");
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+  if (dataContent !== undefined) return JSON.parse(dataContent);
+
+  let legacyContent;
+  try {
+    legacyContent = await fs.readFile(legacyDataFile, "utf8");
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+  if (legacyContent === undefined) return { ...DEFAULT_DATA };
+
+  const legacyData = JSON.parse(legacyContent);
+  await atomicWriteData(legacyData, dataFile);
+  return legacyData;
+}
+
 async function readData() {
   if (voiceTempCache) return voiceTempCache;
   if (!voiceTempLoadPromise) {
     voiceTempLoadPromise = (async () => {
-      try {
-        const parsed = JSON.parse(await fs.readFile(DATA_FILE, "utf8"));
-        const guilds = parsed.guilds && typeof parsed.guilds === "object" ? parsed.guilds : {};
-        voiceTempCache = {
-          guilds: Object.fromEntries(Object.entries(guilds).map(([id, state]) => [id, normalizeGuildState(state)])),
-        };
-      } catch {
-        voiceTempCache = { ...DEFAULT_DATA };
-      }
+      const parsed = await loadDataFile();
+      const guilds = parsed.guilds && typeof parsed.guilds === "object" ? parsed.guilds : {};
+      voiceTempCache = {
+        guilds: Object.fromEntries(Object.entries(guilds).map(([id, state]) => [id, normalizeGuildState(state)])),
+      };
 
       return voiceTempCache;
     })();
   }
 
   return voiceTempLoadPromise;
-}
-
-async function atomicWriteData(data) {
-  const dir = path.dirname(DATA_FILE);
-  const tempPath = path.join(dir, `${path.basename(DATA_FILE)}.${process.pid}.${Date.now()}.tmp`);
-
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(tempPath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
-
-  const file = await fs.stat(tempPath);
-  if (!file.isFile() || file.size === 0) {
-    await fs.rm(tempPath, { force: true }).catch(() => {});
-    throw new Error("voice temp settings atomic write validation failed");
-  }
-
-  await fs.rename(tempPath, DATA_FILE);
 }
 
 async function initializeVoiceTempSettings() {
@@ -232,6 +255,18 @@ async function getPendingTempCleanupChannels() {
   return pending;
 }
 
+async function getTrackedTempChannels() {
+  const data = await readData();
+  const tracked = [];
+  for (const [guildId, rawState] of Object.entries(data.guilds)) {
+    const state = normalizeGuildState(rawState);
+    for (const [channelId, rawChannel] of Object.entries(state.tempChannels)) {
+      tracked.push({ guildId, channelId, channel: normalizeTempChannelState(rawChannel) });
+    }
+  }
+  return tracked;
+}
+
 function isMissingChannelError(error) {
   return error?.code === 10003 || error?.rawError?.code === 10003;
 }
@@ -310,14 +345,19 @@ function buildPanel(settings, channelId) {
 
 async function handleVoiceTempSetting(interaction) {
   const channelId = interaction.options.getChannel("채널")?.id ?? interaction.channelId;
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  if (!interaction.replied && !interaction.deferred) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  }
   await interaction.editReply(buildPanel(await getVoiceTempSettings(interaction.guildId), channelId));
 }
 async function handleVoiceTempSettingComponent(interaction) {
   if (!/^voicetemp_(true|false)/.test(interaction.customId)) return;
+  if (!interaction.replied && !interaction.deferred) {
+    await interaction.deferUpdate();
+  }
   const channelId = getContextChannelId(interaction);
   const updated = await setVoiceTempChannel(interaction.guildId, channelId, interaction.customId.startsWith("voicetemp_true"));
-  await interaction.update(buildPanel(updated, channelId));
+  await interaction.editReply(buildPanel(updated, channelId));
 }
 
 module.exports = {
@@ -342,7 +382,9 @@ module.exports = {
   withChannelLock,
   setTempCleanupState,
   getPendingTempCleanupChannels,
+  getTrackedTempChannels,
   __test__: {
     atomicWriteData,
+    loadDataFile,
   },
 };
