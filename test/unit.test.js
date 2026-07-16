@@ -661,3 +661,156 @@ test("temp dump fails and cleans attachment files when attachment download fails
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("orphan sweep removes tracked channels that no longer exist", async () => {
+  const removed = [];
+  const failedState = [];
+  const client = {
+    channels: {
+      fetch: async () => {
+        const error = new Error("Unknown Channel");
+        error.code = 10003;
+        throw error;
+      },
+    },
+  };
+
+  const result = await tempCleanup.sweepTrackedTempChannels(client, {
+    getTrackedTempChannels: async () => [{ guildId: "guild", channelId: "missing", channel: {} }],
+    removeCreatedTempChannel: async (guildId, channelId) => { removed.push(`${guildId}:${channelId}`); },
+    setTempCleanupState: async (...args) => { failedState.push(args); },
+    withChannelLock: async (_key, operation) => operation(),
+  });
+
+  assert.deepEqual(result, { checked: 1, removed: 1, deleted: 0, retained: 0, failed: 0 });
+  assert.deepEqual(removed, ["guild:missing"]);
+  assert.deepEqual(failedState, []);
+});
+
+test("orphan sweep retains tracked channels with members", async () => {
+  let deleted = false;
+  let dumped = false;
+  const client = {
+    channels: {
+      fetch: async () => ({
+        guild: { id: "guild" },
+        members: { size: 1 },
+        delete: async () => { deleted = true; },
+      }),
+    },
+  };
+
+  const result = await tempCleanup.sweepTrackedTempChannels(client, {
+    getTrackedTempChannels: async () => [{ guildId: "guild", channelId: "active", channel: {} }],
+    dumpTempChannel: async () => { dumped = true; },
+    withChannelLock: async (_key, operation) => operation(),
+  });
+
+  assert.deepEqual(result, { checked: 1, removed: 0, deleted: 0, retained: 1, failed: 0 });
+  assert.equal(deleted, false);
+  assert.equal(dumped, false);
+});
+
+test("orphan sweep dumps and deletes empty tracked channels", async () => {
+  const states = [];
+  const removed = [];
+  let deleted = false;
+  let dumped = false;
+  const emptyChannel = {
+    name: "empty",
+    guild: { id: "guild" },
+    members: { size: 0 },
+    delete: async () => { deleted = true; },
+  };
+  const client = {
+    channels: {
+      fetch: async () => emptyChannel,
+    },
+  };
+
+  const result = await tempCleanup.sweepTrackedTempChannels(client, {
+    getTrackedTempChannels: async () => [{
+      guildId: "guild",
+      channelId: "empty",
+      channel: { number: "490", ownerId: "owner", cleanupRetryCount: 0, dump: { state: "none" } },
+    }],
+    getVoiceTempSettings: async () => ({
+      tempChannels: {
+        empty: { number: "490", ownerId: "owner", dump: { state: "none" } },
+      },
+    }),
+    dumpTempChannel: async () => { dumped = true; return { skipped: true, reason: "dump_log_channel_not_configured" }; },
+    removeCreatedTempChannel: async (guildId, channelId) => { removed.push(`${guildId}:${channelId}`); },
+    setTempCleanupState: async (_guildId, _channelId, patch) => { states.push(patch.cleanupState); },
+    withChannelLock: async (_key, operation) => operation(),
+  });
+
+  assert.deepEqual(result, { checked: 1, removed: 0, deleted: 1, retained: 0, failed: 0 });
+  assert.equal(dumped, true);
+  assert.equal(deleted, true);
+  assert.deepEqual(removed, ["guild:empty"]);
+  assert.deepEqual(states, ["pending"]);
+});
+
+test("orphan sweep keeps empty channels when dumping fails", async () => {
+  const states = [];
+  let deleted = false;
+  let removed = false;
+  const emptyChannel = {
+    name: "empty",
+    guild: { id: "guild" },
+    members: { size: 0 },
+    delete: async () => { deleted = true; },
+  };
+  const client = {
+    channels: {
+      fetch: async () => emptyChannel,
+    },
+  };
+
+  const result = await tempCleanup.sweepTrackedTempChannels(client, {
+    getTrackedTempChannels: async () => [{
+      guildId: "guild",
+      channelId: "empty",
+      channel: { cleanupRetryCount: 0, dump: { state: "none" } },
+    }],
+    getVoiceTempSettings: async () => ({
+      tempChannels: {
+        empty: { dump: { state: "none" } },
+      },
+    }),
+    dumpTempChannel: async () => { throw new Error("dump failed"); },
+    removeCreatedTempChannel: async () => { removed = true; },
+    setTempCleanupState: async (_guildId, _channelId, patch) => { states.push(patch.cleanupState); },
+    withChannelLock: async (_key, operation) => operation(),
+  });
+
+  assert.deepEqual(result, { checked: 1, removed: 0, deleted: 0, retained: 0, failed: 1 });
+  assert.equal(deleted, false);
+  assert.equal(removed, false);
+  assert.deepEqual(states, ["pending", "failed"]);
+});
+
+test("temp orphan monitor starts only one timer per client", () => {
+  const client = {};
+  const firstTimer = tempCleanup.startTempOrphanChannelMonitor(client, {
+    intervalMs: 60_000,
+    dependencies: {
+      getTrackedTempChannels: async () => [],
+      withChannelLock: async (_key, operation) => operation(),
+    },
+  });
+  const secondTimer = tempCleanup.startTempOrphanChannelMonitor(client, {
+    intervalMs: 60_000,
+    dependencies: {
+      getTrackedTempChannels: async () => [],
+      withChannelLock: async (_key, operation) => operation(),
+    },
+  });
+
+  try {
+    assert.equal(firstTimer, secondTimer);
+  } finally {
+    assert.equal(tempCleanup.stopTempOrphanChannelMonitor(client), true);
+  }
+});
