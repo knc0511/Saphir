@@ -1,3 +1,4 @@
 /.env
+/data/voiceTempSettings.json
 /node_modules
 /package-lock.json
