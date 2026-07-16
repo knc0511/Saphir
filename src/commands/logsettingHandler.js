@@ -146,11 +146,6 @@ function buildPanel(settings, contextChannelId) {
   };
 }
 
-async function registerLogSettingCommand(client) {
-  if (!client.application) return;
-  console.log("◇ logsetting 명령어를 등록했습니다.");
-}
-
 async function handleLogSetting(interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const current = (await getGuildSettings(interaction.guildId)) ?? getDefaultSettings();
@@ -214,7 +209,6 @@ async function handleLogSettingComponent(interaction) {
 
 module.exports = {
   commandData: require("./logsettingCommand").commandData,
-  registerLogSettingCommand,
   handleLogSetting,
   handleLogSettingComponent,
 };

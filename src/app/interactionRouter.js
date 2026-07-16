@@ -32,7 +32,7 @@ async function replyUnhandledInteraction(interaction) {
       ephemeral: true,
     });
   } catch (error) {
-    if (error?.code !== 10062) throw error;
+    if (error?.code !== 10062 && error?.code !== 40060) throw error;
   }
 }
 
@@ -40,9 +40,7 @@ function createInteractionRouter() {
   return async function routeInteraction(interaction) {
     const devMode = isDevelopmentMode();
 
-    if (devMode) {
-      logDevelopmentInteractionStart(interaction);
-    }
+    if (devMode) logDevelopmentInteractionStart(interaction);
 
     try {
       if (interaction.isChatInputCommand()) {
@@ -59,9 +57,7 @@ function createInteractionRouter() {
       }
 
       if (interaction.isStringSelectMenu() || interaction.isButton()) {
-        const handlerEntry = componentHandlers.find(([prefix]) =>
-          interaction.customId.startsWith(prefix),
-        );
+        const handlerEntry = componentHandlers.find(([prefix]) => interaction.customId.startsWith(prefix));
         if (!handlerEntry) {
           await replyUnhandledInteraction(interaction);
           if (devMode) logDevelopmentInteractionFinish(interaction, "unhandled-component");
@@ -69,9 +65,7 @@ function createInteractionRouter() {
         }
 
         const result = await handlerEntry[1](interaction);
-        if (devMode) {
-          logDevelopmentInteractionFinish(interaction, `component:${handlerEntry[0]}`);
-        }
+        if (devMode) logDevelopmentInteractionFinish(interaction, `component:${handlerEntry[0]}`);
         return result;
       }
 

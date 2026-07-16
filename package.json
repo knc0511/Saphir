@@ -2,10 +2,10 @@
   "name": "railra",
   "version": "1.0.0",
   "description": "",
-  "main": "dist/index.js",
+  "main": "index.js",
   "scripts": {
     "dev": "node index.js",
-    "start": "node dist/index.js",
+    "start": "node index.js",
     "sync:commands": "node src/app/syncSlashCommands.js",
     "test": "node --test"
   },

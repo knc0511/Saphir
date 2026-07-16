@@ -16,17 +16,6 @@ const VALID_SELECTED_LOG_TYPES = new Set([
   "temp_voice",
 ]);
 
-const LOG_TYPE_CHANNEL_KEYS = {
-  join: "VOICE_LOG_CHANNEL_ID",
-  leave: "VOICE_LOG_CHANNEL_ID",
-  message_delete: "MESSAGE_DELETE_LOG_CHANNEL_ID",
-  message_edit: "MESSAGE_EDIT_LOG_CHANNEL_ID",
-  voice_rename: "VOICE_RENAME_LOG_CHANNEL_ID",
-  reaction: "REACTION_LOG_CHANNEL_ID",
-  temp_dump: "TEMP_CHANNEL_DUMP_CHANNEL_ID",
-  temp_voice: "TEMP_CHANNEL_DUMP_CHANNEL_ID",
-};
-
 let writeQueue = Promise.resolve();
 let settingsCache = null;
 let settingsLoadPromise = null;
