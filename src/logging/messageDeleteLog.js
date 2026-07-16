@@ -1,6 +1,6 @@
 const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord.js");
 const { getGuildSettings } = require("../infrastructure/storage");
-const { isAutomationMessage } = require("../utils/logGuards");
+const { isAutomationMessage } = require("../utils/eventGuards");
 const { formatCustomEmojiLinks, formatAttachmentLinks, formatStickerLinks } = require("../lib/media/mediaLinks");
 
 const MAX_MESSAGE_CONTENT_LENGTH = 500;

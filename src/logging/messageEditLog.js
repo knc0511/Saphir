@@ -1,6 +1,6 @@
 ﻿const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-api-types/v10");
 const { getGuildSettings } = require("../infrastructure/storage");
-const { isAutomationMessage } = require("../utils/logGuards");
+const { isAutomationMessage } = require("../utils/eventGuards");
 
 const { buildCustomEmojiPreviewComponent } = require("../lib/media/emojiUtils");
 const { extractAttachments, formatAttachmentSection } = require("../lib/media/fileUtils");
@@ -46,20 +46,63 @@ async function resolveMessageData(message) {
   }
 }
 
+function isAutomationMessageKnown(message) {
+  return Boolean(message?.author?.bot || message?.webhookId || message?.system);
+}
+
+function getMessageChangeFingerprint(message) {
+  if (!message) {
+    return {
+      content: null,
+      attachmentIds: "",
+      stickerIds: "",
+      partial: false,
+    };
+  }
+
+  const attachmentIds = [...(message.attachments?.values?.() ?? [])]
+    .map((attachment) => attachment?.id ?? attachment?.url ?? attachment?.name ?? "")
+    .join("|");
+  const stickerIds = [...(message.stickers?.values?.() ?? [])]
+    .map((sticker) => sticker?.id ?? "")
+    .join("|");
+
+  return {
+    content: message.content ?? null,
+    attachmentIds,
+    stickerIds,
+    partial: Boolean(message.partial),
+  };
+}
+
 module.exports = function registerMessageEditLog(client) {
   client.on("messageUpdate", async (oldMessage, newMessage) => {
     const guildId = newMessage.guildId ?? oldMessage.guildId ?? newMessage.guild?.id ?? oldMessage.guild?.id;
     if (!guildId) return;
-
-    const before = await resolveMessageData(oldMessage);
-    const after = await resolveMessageData(newMessage);
-    if (isAutomationMessage(before) || isAutomationMessage(after)) return;
 
     const guildSettings = await getGuildSettings(guildId);
     if (!guildSettings?.MESSAGE_EDIT_LOG_ENABLED) return;
 
     const logChannelId = guildSettings.MESSAGE_EDIT_LOG_CHANNEL_ID;
     if (!logChannelId) return;
+
+    if (isAutomationMessageKnown(oldMessage) || isAutomationMessageKnown(newMessage)) return;
+
+    const beforeSnapshot = getMessageChangeFingerprint(oldMessage);
+    const afterSnapshot = getMessageChangeFingerprint(newMessage);
+    if (
+      !beforeSnapshot.partial &&
+      !afterSnapshot.partial &&
+      beforeSnapshot.content === afterSnapshot.content &&
+      beforeSnapshot.attachmentIds === afterSnapshot.attachmentIds &&
+      beforeSnapshot.stickerIds === afterSnapshot.stickerIds
+    ) {
+      return;
+    }
+
+    const before = await resolveMessageData(oldMessage);
+    const after = await resolveMessageData(newMessage);
+    if (isAutomationMessage(before) || isAutomationMessage(after)) return;
 
     try {
       const logChannel = await client.channels.fetch(logChannelId);
@@ -74,10 +117,29 @@ module.exports = function registerMessageEditLog(client) {
 
       const beforeCustomEmojiSection = buildCustomEmojiPreviewComponent(before?.content);
       const afterCustomEmojiSection = buildCustomEmojiPreviewComponent(after?.content);
-      const beforeCustomEmojiSectionKey = beforeCustomEmojiSection ? JSON.stringify(beforeCustomEmojiSection) : null;
-      const afterCustomEmojiSectionKey = afterCustomEmojiSection ? JSON.stringify(afterCustomEmojiSection) : null;
-      const beforeStickers = await resolveStickerDetails(newMessage.guild, extractStickers(before));
-      const afterStickers = await resolveStickerDetails(newMessage.guild, extractStickers(after));
+      const beforeCustomEmojiSectionKey = beforeCustomEmojiSection
+        ? `${beforeCustomEmojiSection.type}:${beforeCustomEmojiSection.components?.length ?? 0}:${beforeCustomEmojiSection.accessory?.media?.url ?? ""}`
+        : null;
+      const afterCustomEmojiSectionKey = afterCustomEmojiSection
+        ? `${afterCustomEmojiSection.type}:${afterCustomEmojiSection.components?.length ?? 0}:${afterCustomEmojiSection.accessory?.media?.url ?? ""}`
+        : null;
+
+      const beforeStickersRaw = extractStickers(before);
+      const afterStickersRaw = extractStickers(after);
+      const stickersChanged =
+        beforeStickersRaw.length !== afterStickersRaw.length ||
+        beforeStickersRaw.some((sticker, index) => {
+          const other = afterStickersRaw[index];
+          return !other || sticker.id !== other.id || sticker.name !== other.name || sticker.url !== other.url;
+        });
+
+      const shouldResolveStickerDetails = stickersChanged && newMessage.guild;
+      const beforeStickers = shouldResolveStickerDetails
+        ? await resolveStickerDetails(newMessage.guild, beforeStickersRaw)
+        : beforeStickersRaw;
+      const afterStickers = shouldResolveStickerDetails
+        ? await resolveStickerDetails(newMessage.guild, afterStickersRaw)
+        : afterStickersRaw;
       const beforeMedia = [
         ...(formatStickerSection(beforeStickers) ?? []),
         ...(formatAttachmentSection(extractAttachments(before)) ?? []),
@@ -155,3 +217,7 @@ module.exports = function registerMessageEditLog(client) {
     }
   });
 };
+
+module.exports.escapeMarkdownText = escapeMarkdownText;
+module.exports.formatMessageContent = formatMessageContent;
+module.exports.getMessageChangeFingerprint = getMessageChangeFingerprint;

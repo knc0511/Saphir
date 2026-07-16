@@ -1,5 +1,11 @@
+# Sensitive information
 /.env
+
+# Data files
 /data/voiceTempSettings.json
+/data/slash-command-snapshot.json
 /data/*.txt
+
+# Node.js dependencies
 /node_modules
 /package-lock.json

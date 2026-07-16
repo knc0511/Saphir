@@ -152,9 +152,9 @@ async function registerLogSettingCommand(client) {
 }
 
 async function handleLogSetting(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const current = (await getGuildSettings(interaction.guildId)) ?? getDefaultSettings();
   const channelId = interaction.options.getChannel("채널")?.id ?? interaction.channelId;
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   await interaction.editReply(await buildPanel(current, channelId));
 }
 

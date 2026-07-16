@@ -7,30 +7,95 @@ const RAILRA_ROOT_DIR = process.env.RAILRA_ROOT_DIR ?? path.join(__dirname, ".."
 const DATA_FILE = path.join(RAILRA_ROOT_DIR, "data", "voiceTempSettings.json");
 const DEFAULT_DATA = { guilds: {} };
 let writeQueue = Promise.resolve();
+let voiceTempCache = null;
+let voiceTempLoadPromise = null;
+const channelLocks = new Map();
 
 const createDefaultGuildState = () => ({ triggers: {}, tempChannels: {}, numberReservations: {} });
 
 function normalizeGuildState(raw = {}) {
   return {
-    triggers: raw.triggers && typeof raw.triggers === "object" ? raw.triggers : {},
-    tempChannels: raw.tempChannels && typeof raw.tempChannels === "object" ? raw.tempChannels : {},
-    numberReservations: raw.numberReservations && typeof raw.numberReservations === "object" ? raw.numberReservations : {},
+    triggers:
+      raw.triggers && typeof raw.triggers === "object" && !Array.isArray(raw.triggers) ? raw.triggers : {},
+    tempChannels:
+      raw.tempChannels && typeof raw.tempChannels === "object" && !Array.isArray(raw.tempChannels)
+        ? raw.tempChannels
+        : {},
+    numberReservations:
+      raw.numberReservations && typeof raw.numberReservations === "object" && !Array.isArray(raw.numberReservations)
+        ? raw.numberReservations
+        : {},
+  };
+}
+
+function normalizeTempChannelState(raw = {}) {
+  const cleanupRetryCount = Number.isInteger(raw.cleanupRetryCount) && raw.cleanupRetryCount >= 0 ? raw.cleanupRetryCount : 0;
+  return {
+    number: raw.number ?? null,
+    parentId: raw.parentId ?? null,
+    ownerId: raw.ownerId ?? null,
+    disabled: Boolean(raw.disabled),
+    dump:
+      raw.dump && typeof raw.dump === "object" && !Array.isArray(raw.dump)
+        ? { state: raw.dump.state === "pending" || raw.dump.state === "completed" || raw.dump.state === "failed" ? raw.dump.state : "none" }
+        : { state: "none" },
+    cleanupPending: Boolean(raw.cleanupPending),
+    cleanupRetryCount,
+    cleanupLastFailedAt: Number.isFinite(raw.cleanupLastFailedAt) ? raw.cleanupLastFailedAt : null,
+    cleanupLastError: typeof raw.cleanupLastError === "string" ? raw.cleanupLastError : null,
+    cleanupState:
+      raw.cleanupState === "pending" || raw.cleanupState === "completed" || raw.cleanupState === "failed"
+        ? raw.cleanupState
+        : "none",
   };
 }
 
 async function readData() {
-  try {
-    const parsed = JSON.parse(await fs.readFile(DATA_FILE, "utf8"));
-    const guilds = parsed.guilds && typeof parsed.guilds === "object" ? parsed.guilds : {};
-    return { guilds: Object.fromEntries(Object.entries(guilds).map(([id, state]) => [id, normalizeGuildState(state)])) };
-  } catch {
-    return { ...DEFAULT_DATA };
+  if (voiceTempCache) return voiceTempCache;
+  if (!voiceTempLoadPromise) {
+    voiceTempLoadPromise = (async () => {
+      try {
+        const parsed = JSON.parse(await fs.readFile(DATA_FILE, "utf8"));
+        const guilds = parsed.guilds && typeof parsed.guilds === "object" ? parsed.guilds : {};
+        voiceTempCache = {
+          guilds: Object.fromEntries(Object.entries(guilds).map(([id, state]) => [id, normalizeGuildState(state)])),
+        };
+      } catch {
+        voiceTempCache = { ...DEFAULT_DATA };
+      }
+
+      return voiceTempCache;
+    })();
   }
+
+  return voiceTempLoadPromise;
 }
 
-async function writeData(data) {
-  await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
-  await fs.writeFile(DATA_FILE, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+async function atomicWriteData(data) {
+  const dir = path.dirname(DATA_FILE);
+  const tempPath = path.join(dir, `${path.basename(DATA_FILE)}.${process.pid}.${Date.now()}.tmp`);
+
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(tempPath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+
+  const file = await fs.stat(tempPath);
+  if (!file.isFile() || file.size === 0) {
+    await fs.rm(tempPath, { force: true }).catch(() => {});
+    throw new Error("voice temp settings atomic write validation failed");
+  }
+
+  await fs.rename(tempPath, DATA_FILE);
+}
+
+async function initializeVoiceTempSettings() {
+  await readData();
+  return voiceTempCache;
+}
+
+async function reloadVoiceTempSettings() {
+  voiceTempCache = null;
+  voiceTempLoadPromise = null;
+  return initializeVoiceTempSettings();
 }
 
 function withWriteLock(operation) {
@@ -39,9 +104,35 @@ function withWriteLock(operation) {
   return next;
 }
 
+async function withChannelLock(lockKey, operation) {
+  const previous = channelLocks.get(lockKey) ?? Promise.resolve();
+  let releaseCurrent;
+  const current = new Promise((resolve) => {
+    releaseCurrent = resolve;
+  });
+  const next = previous.then(() => current);
+  channelLocks.set(lockKey, next);
+
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    releaseCurrent();
+    if (channelLocks.get(lockKey) === next) {
+      channelLocks.delete(lockKey);
+    }
+  }
+}
+
 async function getVoiceTempSettings(guildId) {
   const data = await readData();
-  return normalizeGuildState(data.guilds[guildId]);
+  const state = normalizeGuildState(data.guilds[guildId]);
+  return {
+    ...state,
+    tempChannels: Object.fromEntries(
+      Object.entries(state.tempChannels).map(([channelId, channelState]) => [channelId, normalizeTempChannelState(channelState)]),
+    ),
+  };
 }
 
 async function updateGuildState(guildId, updater) {
@@ -49,7 +140,7 @@ async function updateGuildState(guildId, updater) {
     const data = await readData();
     const state = normalizeGuildState(data.guilds[guildId]);
     data.guilds[guildId] = normalizeGuildState(await updater(state) || state);
-    await writeData(data);
+    await atomicWriteData(data);
     return data.guilds[guildId];
   });
 }
@@ -70,6 +161,11 @@ async function addCreatedTempChannel(guildId, channelId, metadata = {}) {
       ownerId: metadata.ownerId ?? null,
       disabled: Boolean(metadata.disabled),
       dump: { state: metadata.dumpState ?? "none" },
+      cleanupPending: false,
+      cleanupRetryCount: 0,
+      cleanupLastFailedAt: null,
+      cleanupLastError: null,
+      cleanupState: "none",
     };
     return state;
   });
@@ -99,6 +195,43 @@ async function releaseTempChannelNumber(guildId, reservationId) {
 
 async function removeCreatedTempChannel(guildId, channelId) {
   return updateGuildState(guildId, (state) => { delete state.tempChannels[channelId]; return state; });
+}
+
+async function setTempCleanupState(guildId, channelId, patch = {}) {
+  return updateGuildState(guildId, (state) => {
+    if (!state.tempChannels[channelId]) return state;
+    const current = normalizeTempChannelState(state.tempChannels[channelId]);
+    state.tempChannels[channelId] = {
+      ...current,
+      cleanupPending: typeof patch.cleanupPending === "boolean" ? patch.cleanupPending : current.cleanupPending,
+      cleanupRetryCount:
+        Number.isInteger(patch.cleanupRetryCount) && patch.cleanupRetryCount >= 0
+          ? patch.cleanupRetryCount
+          : current.cleanupRetryCount,
+      cleanupLastFailedAt: Number.isFinite(patch.cleanupLastFailedAt) ? patch.cleanupLastFailedAt : current.cleanupLastFailedAt,
+      cleanupLastError: typeof patch.cleanupLastError === "string" ? patch.cleanupLastError : current.cleanupLastError,
+      cleanupState:
+        patch.cleanupState === "pending" || patch.cleanupState === "completed" || patch.cleanupState === "failed"
+          ? patch.cleanupState
+          : current.cleanupState,
+    };
+    return state;
+  });
+}
+
+async function getPendingTempCleanupChannels() {
+  const data = await readData();
+  const pending = [];
+  for (const [guildId, rawState] of Object.entries(data.guilds)) {
+    const state = normalizeGuildState(rawState);
+    for (const [channelId, rawChannel] of Object.entries(state.tempChannels)) {
+      const channel = normalizeTempChannelState(rawChannel);
+      if (channel.cleanupPending || channel.cleanupState === "failed") {
+        pending.push({ guildId, channelId, channel });
+      }
+    }
+  }
+  return pending;
 }
 
 function isMissingChannelError(error) {
@@ -191,4 +324,31 @@ async function handleVoiceTempSettingComponent(interaction) {
   await interaction.update(buildPanel(updated, channelId));
 }
 
-module.exports = { registerVoiceTempSettingCommand, handleVoiceTempSetting, handleVoiceTempSettingComponent, getVoiceTempSettings, setVoiceTempChannel, reserveTempChannelNumber, releaseTempChannelNumber, addCreatedTempChannel, removeCreatedTempChannel, cleanupMissingTempChannels, setTempChannelDisabled, setTempDumpState, isTempTriggerChannel, isCreatedTempChannel, isTempChannelDisabled, isTempDumpPendingChannel, isTempDumpCompletedChannel };
+module.exports = {
+  initializeVoiceTempSettings,
+  reloadVoiceTempSettings,
+  registerVoiceTempSettingCommand,
+  handleVoiceTempSetting,
+  handleVoiceTempSettingComponent,
+  normalizeGuildState,
+  getVoiceTempSettings,
+  setVoiceTempChannel,
+  reserveTempChannelNumber,
+  releaseTempChannelNumber,
+  addCreatedTempChannel,
+  removeCreatedTempChannel,
+  cleanupMissingTempChannels,
+  setTempChannelDisabled,
+  setTempDumpState,
+  isTempTriggerChannel,
+  isCreatedTempChannel,
+  isTempChannelDisabled,
+  isTempDumpPendingChannel,
+  isTempDumpCompletedChannel,
+  withChannelLock,
+  setTempCleanupState,
+  getPendingTempCleanupChannels,
+  __test__: {
+    atomicWriteData,
+  },
+};

@@ -39,6 +39,24 @@ const LOG_TYPE_ENABLED_KEYS = {
 };
 
 let writeQueue = Promise.resolve();
+let settingsCache = null;
+let settingsLoadPromise = null;
+
+async function atomicWriteFile(filePath, content) {
+  const dir = path.dirname(filePath);
+  const tempPath = path.join(dir, `${path.basename(filePath)}.${process.pid}.${Date.now()}.tmp`);
+
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(tempPath, content, "utf8");
+
+  const file = await fs.stat(tempPath);
+  if (!file.isFile() || file.size === 0) {
+    await fs.rm(tempPath, { force: true }).catch(() => {});
+    throw new Error(`atomic write validation failed for ${filePath}`);
+  }
+
+  await fs.rename(tempPath, filePath);
+}
 
 function withWriteLock(operation) {
   const next = writeQueue.then(operation, operation);
@@ -52,8 +70,12 @@ async function ensureDataFile() {
   try {
     await fs.access(DATA_FILE);
   } catch {
-    await fs.writeFile(DATA_FILE, JSON.stringify({ guilds: {} }, null, 2), "utf8");
+    await atomicWriteFile(DATA_FILE, `${JSON.stringify({ guilds: {} }, null, 2)}\n`);
   }
+}
+
+function createDefaultSettingsData() {
+  return { guilds: {} };
 }
 
 function normalizeSelectedLogType(value) {
@@ -110,41 +132,56 @@ function normalizeGuildSettings(rawSettings = {}) {
   };
 }
 
-async function readAllSettings() {
-  await ensureDataFile();
+async function loadAllSettings() {
+  if (settingsCache) return settingsCache;
+  if (!settingsLoadPromise) {
+    settingsLoadPromise = (async () => {
+      await ensureDataFile();
 
-  try {
-    const raw = await fs.readFile(DATA_FILE, "utf8");
-    const parsed = JSON.parse(raw);
+      try {
+        const raw = await fs.readFile(DATA_FILE, "utf8");
+        const parsed = JSON.parse(raw);
+        const guilds = parsed.guilds && typeof parsed.guilds === "object" ? parsed.guilds : {};
+        const normalizedGuilds = {};
+        for (const [guildId, guildSettings] of Object.entries(guilds)) {
+          normalizedGuilds[guildId] = normalizeGuildSettings(guildSettings);
+        }
+        settingsCache = { guilds: normalizedGuilds };
+      } catch {
+        settingsCache = createDefaultSettingsData();
+      }
 
-    if (!parsed.guilds || typeof parsed.guilds !== "object") {
-      return { guilds: {} };
-    }
-
-    const normalizedGuilds = {};
-    for (const [guildId, guildSettings] of Object.entries(parsed.guilds)) {
-      normalizedGuilds[guildId] = normalizeGuildSettings(guildSettings);
-    }
-
-    return { guilds: normalizedGuilds };
-  } catch {
-    return { guilds: {} };
+      return settingsCache;
+    })();
   }
+
+  return settingsLoadPromise;
 }
 
 async function writeAllSettings(data) {
   await ensureDataFile();
-  await fs.writeFile(DATA_FILE, JSON.stringify(data, null, 2), "utf8");
+  await atomicWriteFile(DATA_FILE, `${JSON.stringify(data, null, 2)}\n`);
+}
+
+async function initializeStorage() {
+  await loadAllSettings();
+  return settingsCache;
+}
+
+async function reloadStorage() {
+  settingsCache = null;
+  settingsLoadPromise = null;
+  return initializeStorage();
 }
 
 async function getGuildSettings(guildId) {
-  const data = await readAllSettings();
+  const data = await loadAllSettings();
   return data.guilds[guildId] ?? null;
 }
 
 async function setGuildSettings(guildId, patch) {
   return withWriteLock(async () => {
-    const data = await readAllSettings();
+    const data = await loadAllSettings();
     const current = data.guilds[guildId] ?? {
       VOICE_LOG_CHANNEL_ID: null,
       MESSAGE_DELETE_LOG_CHANNEL_ID: null,
@@ -182,8 +219,15 @@ function getLogChannelIdForType(settings, logType) {
 }
 
 module.exports = {
+  initializeStorage,
+  reloadStorage,
   getGuildSettings,
   setGuildSettings,
   setSelectedLogType,
   getLogChannelIdForType,
+  normalizeGuildSettings,
+  normalizeSelectedLogType,
+  __test__: {
+    atomicWriteFile,
+  },
 };

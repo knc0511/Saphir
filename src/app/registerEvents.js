@@ -1,6 +1,4 @@
-const registerVoiceJoinLog = require("../logging/voiceJoinLog");
-const registerVoiceLeaveLog = require("../logging/voiceLeaveLog");
-const registerVoiceMoveLog = require("../logging/voiceMoveLog");
+const registerVoiceLog = require("../logging/voiceLog");
 const registerVoiceTempCreateLog = require("../tempvoicechannel/TempCreate");
 const registerVoiceTempDeleteLog = require("../tempvoicechannel/TempDelete");
 const registerVoiceTempLog = require("../tempvoicechannel/TempLog");
@@ -10,9 +8,7 @@ const registerReactionAddLog = require("../reaction/reactionAddLog");
 const registerReactionRemoveLog = require("../reaction/reactionRemoveLog");
 
 function registerEventHandlers(client) {
-  registerVoiceJoinLog(client);
-  registerVoiceLeaveLog(client);
-  registerVoiceMoveLog(client);
+  registerVoiceLog(client);
   registerVoiceTempCreateLog(client);
   registerVoiceTempDeleteLog(client);
   registerVoiceTempLog(client);

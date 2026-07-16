@@ -26,10 +26,14 @@ const componentHandlers = [
 async function replyUnhandledInteraction(interaction) {
   if (interaction.replied || interaction.deferred) return;
 
-  await interaction.reply({
-    content: "처리할 수 없는 상호작용이에요. 새로고침 후 다시 시도해 주세요.",
-    ephemeral: true,
-  });
+  try {
+    await interaction.reply({
+      content: "처리되지 않은 상호작용입니다. 다시 시도해 주세요.",
+      ephemeral: true,
+    });
+  } catch (error) {
+    if (error?.code !== 10062) throw error;
+  }
 }
 
 function createInteractionRouter() {
