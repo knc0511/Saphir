@@ -4,11 +4,11 @@ const { commandData: voiceTempCommandData } = require("../commands/voiceTempSett
 const commandData = [logSettingCommandData, voiceTempCommandData];
 
 async function registerSlashCommands(client) {
-  if (!client.application) return;
+  if (!client.application) return [];
 
   await client.application.commands.set(commandData.map((command) => command.toJSON()));
-  console.log("◇ logsetting 명령어를 등록했습니다.");
-  console.log("◇ voicetemp 명령어를 등록했습니다.");
+
+  return commandData.map((command) => command.name);
 }
 
 module.exports = { registerSlashCommands };

@@ -6,6 +6,12 @@ const {
   handleVoiceTempSetting,
   handleVoiceTempSettingComponent,
 } = require("../commands/voiceTempSettingHandler");
+const {
+  isDevelopmentMode,
+  logDevelopmentInteractionStart,
+  logDevelopmentInteractionFinish,
+  logDevelopmentInteractionError,
+} = require("../console/developmentConsole");
 
 const commandHandlers = new Map([
   ["로그설정", handleLogSetting],
@@ -28,29 +34,49 @@ async function replyUnhandledInteraction(interaction) {
 
 function createInteractionRouter() {
   return async function routeInteraction(interaction) {
-    if (interaction.isChatInputCommand()) {
-      const handler = commandHandlers.get(interaction.commandName);
-      if (!handler) {
-        await replyUnhandledInteraction(interaction);
-        return;
-      }
+    const devMode = isDevelopmentMode();
 
-      return handler(interaction);
+    if (devMode) {
+      logDevelopmentInteractionStart(interaction);
     }
 
-    if (interaction.isStringSelectMenu() || interaction.isButton()) {
-      const handlerEntry = componentHandlers.find(([prefix]) =>
-        interaction.customId.startsWith(prefix),
-      );
-      if (!handlerEntry) {
-        await replyUnhandledInteraction(interaction);
-        return;
+    try {
+      if (interaction.isChatInputCommand()) {
+        const handler = commandHandlers.get(interaction.commandName);
+        if (!handler) {
+          await replyUnhandledInteraction(interaction);
+          if (devMode) logDevelopmentInteractionFinish(interaction, "unhandled-command");
+          return;
+        }
+
+        const result = await handler(interaction);
+        if (devMode) logDevelopmentInteractionFinish(interaction, `command:${interaction.commandName}`);
+        return result;
       }
 
-      return handlerEntry[1](interaction);
-    }
+      if (interaction.isStringSelectMenu() || interaction.isButton()) {
+        const handlerEntry = componentHandlers.find(([prefix]) =>
+          interaction.customId.startsWith(prefix),
+        );
+        if (!handlerEntry) {
+          await replyUnhandledInteraction(interaction);
+          if (devMode) logDevelopmentInteractionFinish(interaction, "unhandled-component");
+          return;
+        }
 
-    await replyUnhandledInteraction(interaction);
+        const result = await handlerEntry[1](interaction);
+        if (devMode) {
+          logDevelopmentInteractionFinish(interaction, `component:${handlerEntry[0]}`);
+        }
+        return result;
+      }
+
+      await replyUnhandledInteraction(interaction);
+      if (devMode) logDevelopmentInteractionFinish(interaction, "unhandled-interaction");
+    } catch (error) {
+      if (devMode) logDevelopmentInteractionError(interaction, error);
+      throw error;
+    }
   };
 }
 
