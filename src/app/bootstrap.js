@@ -7,16 +7,15 @@ const {
   isDevelopmentMode,
   logDevelopmentBoot,
   logDevelopmentInfo,
-  logDevelopmentDebug,
   logDevelopmentError,
   logDevelopmentBootstrap,
   logDevelopmentSlashCommands,
   renderDashboard,
-} = require("../console/developmentConsole");
+} = require("../console/consoleOutput");
 const { version } = require("../../package.json");
 const { cleanupMissingTempChannels, initializeVoiceTempSettings } = require("../commands/voiceTempSettingHandler");
 const { initializeStorage } = require("../infrastructure/storage");
-const { reprocessPendingTempCleanups } = require("../tempvoicechannel/TempLog");
+const { reprocessPendingTempCleanups } = require("../tempvoicechannel/TempCleanupService");
 
 async function startRailRa() {
   const bootStartedAt = Date.now();

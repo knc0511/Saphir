@@ -1,10 +1,10 @@
 # Sensitive information
 /.env
 
-# Data files
-/data/voiceTempSettings.json
-/data/slash-command-snapshot.json
-/data/*.txt
+# Runtime data files
+/data/settings/*.json
+/data/cache/*.json
+/data/dumps/*.txt
 
 # Node.js dependencies
 /node_modules

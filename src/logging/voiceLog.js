@@ -17,6 +17,7 @@ async function handleVoiceStateUpdate(client, oldState, newState) {
   const guildId = newState.guild?.id ?? oldState.guild?.id;
   if (!guildId || isAutomationVoiceState(oldState.member) || isAutomationVoiceState(newState.member)) return;
 
+  let logRequest = null;
   await withGuildVoiceStateLock(guildId, async () => {
     const settings = await getGuildSettings(guildId);
     if (!settings?.VOICE_LOG_ENABLED) return;
@@ -26,8 +27,12 @@ async function handleVoiceStateUpdate(client, oldState, newState) {
     else if (oldState.channelId && !newState.channelId) payload = buildLeaveLog(oldState, newState);
     else if (oldState.channelId && newState.channelId && oldState.channelId !== newState.channelId) payload = buildMoveLog(oldState, newState);
 
-    await sendLog(client, settings.VOICE_LOG_CHANNEL_ID, payload);
+    if (payload) {
+      logRequest = { channelId: settings.VOICE_LOG_CHANNEL_ID, payload };
+    }
   });
+
+  if (logRequest) await sendLog(client, logRequest.channelId, logRequest.payload);
 }
 
 async function handleChannelUpdate(client, oldChannel, newChannel) {

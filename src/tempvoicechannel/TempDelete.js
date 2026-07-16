@@ -8,7 +8,7 @@ const {
   setTempCleanupState,
   withChannelLock,
 } = require("../commands/voiceTempSettingHandler");
-const { dumpTempChannel, dumpPath } = require("./TempLog");
+const { dumpTempChannel, dumpPath } = require("./TempDumpService");
 const { isAutomationVoiceState } = require("../utils/eventGuards");
 
 module.exports = function registerVoiceTempDelete(client) {

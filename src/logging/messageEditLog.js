@@ -77,8 +77,9 @@ function getMessageChangeFingerprint(message) {
 
 module.exports = function registerMessageEditLog(client) {
   client.on("messageUpdate", async (oldMessage, newMessage) => {
-    const guildId = newMessage.guildId ?? oldMessage.guildId ?? newMessage.guild?.id ?? oldMessage.guild?.id;
-    if (!guildId) return;
+    try {
+      const guildId = newMessage.guildId ?? oldMessage.guildId ?? newMessage.guild?.id ?? oldMessage.guild?.id;
+      if (!guildId) return;
 
     const guildSettings = await getGuildSettings(guildId);
     if (!guildSettings?.MESSAGE_EDIT_LOG_ENABLED) return;
@@ -104,7 +105,6 @@ module.exports = function registerMessageEditLog(client) {
     const after = await resolveMessageData(newMessage);
     if (isAutomationMessage(before) || isAutomationMessage(after)) return;
 
-    try {
       const logChannel = await client.channels.fetch(logChannelId);
       if (!logChannel?.isTextBased() || typeof logChannel.send !== "function") {
         console.error("MESSAGE_EDIT_LOG_CHANNEL_ID가 메시지를 보낼 수 있는 채널이 아닙니다.");

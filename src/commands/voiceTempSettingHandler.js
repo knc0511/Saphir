@@ -4,7 +4,7 @@ const { ButtonBuilder, ButtonStyle } = require("discord.js");
 const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-api-types/v10");
 
 const RAILRA_ROOT_DIR = process.env.RAILRA_ROOT_DIR ?? path.join(__dirname, "..", "..");
-const DATA_FILE = path.join(RAILRA_ROOT_DIR, "data", "voiceTempSettings.json");
+const DATA_FILE = path.join(RAILRA_ROOT_DIR, "data", "settings", "voiceTempSettings.json");
 const DEFAULT_DATA = { guilds: {} };
 let writeQueue = Promise.resolve();
 let voiceTempCache = null;

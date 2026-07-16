@@ -164,9 +164,10 @@ function renderDashboard({
 }) {
   const commandNames = Array.isArray(commands) ? commands : commands?.names ?? [];
   const width = getTerminalWidth();
-  const isDevelopment = process.env.NODE_ENV === "development";
+  const shouldClearConsole = process.env.RAILRA_CLEAR_CONSOLE === "1";
+  const panelWidth = width;
 
-  if (!isDevelopment) {
+  if (shouldClearConsole) {
     console.clear();
   }
 
@@ -187,8 +188,10 @@ function renderDashboard({
   }
 
   if (Table) {
+    const statusContentWidth = width - 3;
+    const commandContentWidth = width - 4;
     const statusTable = new Table({
-      colWidths: [18, width - 25],
+      colWidths: [18, statusContentWidth - 18],
       chars: createBorderChars(),
       style: {
         head: [],
@@ -217,7 +220,7 @@ function renderDashboard({
 
     const commandTable = new Table({
       head: ["#", "COMMAND", "STATUS"],
-      colWidths: [6, width - 28, 18],
+      colWidths: [6, commandContentWidth - 24, 18],
       chars: createBorderChars(),
       style: {
         head: [],
@@ -261,7 +264,7 @@ function renderDashboard({
   if (boxen) {
     console.log(
       boxen(footer, {
-        width,
+        width: panelWidth,
         padding: {
           top: 0,
           bottom: 0,

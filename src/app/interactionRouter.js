@@ -11,7 +11,7 @@ const {
   logDevelopmentInteractionStart,
   logDevelopmentInteractionFinish,
   logDevelopmentInteractionError,
-} = require("../console/developmentConsole");
+} = require("../console/consoleOutput");
 
 const commandHandlers = new Map([
   ["로그설정", handleLogSetting],

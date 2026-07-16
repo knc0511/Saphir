@@ -5,7 +5,7 @@ const { commandData: logSettingCommandData } = require("../commands/logsettingCo
 const { commandData: voiceTempCommandData } = require("../commands/voiceTempSettingCommand");
 
 const RAILRA_ROOT_DIR = process.env.RAILRA_ROOT_DIR ?? path.join(__dirname, "..", "..");
-const DATA_DIR = path.join(RAILRA_ROOT_DIR, "data");
+const DATA_DIR = path.join(RAILRA_ROOT_DIR, "data", "cache");
 const SNAPSHOT_FILE = path.join(DATA_DIR, "slash-command-snapshot.json");
 
 const commandData = [logSettingCommandData, voiceTempCommandData];
