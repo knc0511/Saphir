@@ -90,7 +90,7 @@ module.exports = function registerVoiceTempCreate(client) {
         if (!isTempTriggerChannel(settings, newState.channelId)) return;
 
         const member = newState.member;
-        if (!member || member.user.bot) return;
+        if (!member) return;
         if (!newState.channel) return;
 
         const reusableChannel = await findReusableTempChannel(newState.guild, settings, newState.channel, newState.guild.id);

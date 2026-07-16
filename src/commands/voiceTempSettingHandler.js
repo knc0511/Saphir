@@ -34,18 +34,32 @@ async function writeData(data) {
 
 async function getVoiceTempSettings(guildId) {
   const data = await readData();
-  data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {}, VOICE_TEMP_CREATED_CHANNEL_IDS: [] };
+  data.guilds[guildId] ??= {
+    VOICE_TEMP_CHANNELS: {},
+    VOICE_TEMP_CREATED_CHANNEL_IDS: [],
+    VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS: [],
+    VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS: [],
+  };
   data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
   data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
+  data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS ??= [];
+  data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS ??= [];
   return data.guilds[guildId];
 }
 
 async function setVoiceTempChannel(guildId, channelId, enabled) {
   return withWriteLock(async () => {
     const data = await readData();
-    data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {}, VOICE_TEMP_CREATED_CHANNEL_IDS: [] };
+    data.guilds[guildId] ??= {
+      VOICE_TEMP_CHANNELS: {},
+      VOICE_TEMP_CREATED_CHANNEL_IDS: [],
+      VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS: [],
+      VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS: [],
+    };
     data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
     data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
+    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS ??= [];
+    data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS ??= [];
     data.guilds[guildId].VOICE_TEMP_CHANNELS[channelId] = Boolean(enabled);
     await writeData(data);
     return data.guilds[guildId];
@@ -55,9 +69,16 @@ async function setVoiceTempChannel(guildId, channelId, enabled) {
 async function addCreatedTempChannel(guildId, channelId) {
   return withWriteLock(async () => {
     const data = await readData();
-    data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {}, VOICE_TEMP_CREATED_CHANNEL_IDS: [] };
+    data.guilds[guildId] ??= {
+      VOICE_TEMP_CHANNELS: {},
+      VOICE_TEMP_CREATED_CHANNEL_IDS: [],
+      VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS: [],
+      VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS: [],
+    };
     data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
     data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
+    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS ??= [];
+    data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS ??= [];
 
     if (!data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.includes(channelId)) {
       data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.push(channelId);
@@ -71,11 +92,84 @@ async function addCreatedTempChannel(guildId, channelId) {
 async function removeCreatedTempChannel(guildId, channelId) {
   return withWriteLock(async () => {
     const data = await readData();
-    data.guilds[guildId] ??= { VOICE_TEMP_CHANNELS: {}, VOICE_TEMP_CREATED_CHANNEL_IDS: [] };
+    data.guilds[guildId] ??= {
+      VOICE_TEMP_CHANNELS: {},
+      VOICE_TEMP_CREATED_CHANNEL_IDS: [],
+      VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS: [],
+      VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS: [],
+    };
     data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
     data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
+    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS ??= [];
+    data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS ??= [];
 
     data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS = data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.filter((id) => id !== channelId);
+    await writeData(data);
+    return data.guilds[guildId];
+  });
+}
+
+async function addTempDumpPendingChannel(guildId, channelId) {
+  return withWriteLock(async () => {
+    const data = await readData();
+    data.guilds[guildId] ??= {
+      VOICE_TEMP_CHANNELS: {},
+      VOICE_TEMP_CREATED_CHANNEL_IDS: [],
+      VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS: [],
+      VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS: [],
+    };
+    data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
+    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
+    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS ??= [];
+    data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS ??= [];
+
+    if (!data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS.includes(channelId)) {
+      data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS.push(channelId);
+    }
+    data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS = data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS.filter((id) => id !== channelId);
+    await writeData(data);
+    return data.guilds[guildId];
+  });
+}
+
+async function removeTempDumpPendingChannel(guildId, channelId) {
+  return withWriteLock(async () => {
+    const data = await readData();
+    data.guilds[guildId] ??= {
+      VOICE_TEMP_CHANNELS: {},
+      VOICE_TEMP_CREATED_CHANNEL_IDS: [],
+      VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS: [],
+      VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS: [],
+    };
+    data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
+    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
+    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS ??= [];
+    data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS ??= [];
+
+    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS = data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS.filter((id) => id !== channelId);
+    await writeData(data);
+    return data.guilds[guildId];
+  });
+}
+
+async function markTempDumpCompletedChannel(guildId, channelId) {
+  return withWriteLock(async () => {
+    const data = await readData();
+    data.guilds[guildId] ??= {
+      VOICE_TEMP_CHANNELS: {},
+      VOICE_TEMP_CREATED_CHANNEL_IDS: [],
+      VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS: [],
+      VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS: [],
+    };
+    data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
+    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
+    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS ??= [];
+    data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS ??= [];
+
+    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS = data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS.filter((id) => id !== channelId);
+    if (!data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS.includes(channelId)) {
+      data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS.push(channelId);
+    }
     await writeData(data);
     return data.guilds[guildId];
   });
@@ -87,6 +181,14 @@ function isTempTriggerChannel(settings, channelId) {
 
 function isCreatedTempChannel(settings, channelId) {
   return Boolean(channelId && settings.VOICE_TEMP_CREATED_CHANNEL_IDS?.includes(channelId));
+}
+
+function isTempDumpPendingChannel(settings, channelId) {
+  return Boolean(channelId && settings.VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS?.includes(channelId));
+}
+
+function isTempDumpCompletedChannel(settings, channelId) {
+  return Boolean(channelId && settings.VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS?.includes(channelId));
 }
 
 function formatChannelMention(channelId) {
@@ -181,8 +283,13 @@ module.exports = {
   setVoiceTempChannel,
   addCreatedTempChannel,
   removeCreatedTempChannel,
+  addTempDumpPendingChannel,
+  removeTempDumpPendingChannel,
+  markTempDumpCompletedChannel,
   isTempTriggerChannel,
   isCreatedTempChannel,
+  isTempDumpPendingChannel,
+  isTempDumpCompletedChannel,
 };
 
 
