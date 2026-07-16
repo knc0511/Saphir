@@ -1,4 +1,4 @@
-const {
+﻿const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -142,7 +142,7 @@ async function registerLogSettingCommand(client) {
 
 async function handleLogSetting(interaction) {
   const current = (await getGuildSettings(interaction.guildId)) ?? getDefaultSettings();
-  const channelId = interaction.options.getChannel("channel")?.id ?? interaction.channelId;
+  const channelId = interaction.options.getChannel("채널")?.id ?? interaction.channelId;
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   await interaction.editReply(await buildPanel(current, channelId));
 }
@@ -203,3 +203,4 @@ module.exports = {
   handleLogSetting,
   handleLogSettingComponent,
 };
+
