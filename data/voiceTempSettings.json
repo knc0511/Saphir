@@ -6,6 +6,14 @@
         "1495852632944808131": true
       },
       "VOICE_TEMP_CREATED_CHANNEL_IDS": []
+    },
+    "1523237150701916213": {
+      "VOICE_TEMP_CHANNELS": {
+        "1527111037248209117": true
+      },
+      "VOICE_TEMP_CREATED_CHANNEL_IDS": [
+        "1527111827555876895"
+      ]
     }
   }
 }

@@ -3,7 +3,7 @@ const {
   getVoiceTempSettings,
   isCreatedTempChannel,
   removeCreatedTempChannel,
-} = require("../commands/voiceTempSettingHandler");
+} = require("../../commands/voiceTempSettingHandler");
 
 module.exports = function registerVoiceTempDelete(client) {
   client.on(Events.VoiceStateUpdate, async (oldState, newState) => {

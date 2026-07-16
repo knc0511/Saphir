@@ -5,7 +5,7 @@ const {
   addCreatedTempChannel,
   removeCreatedTempChannel,
   isCreatedTempChannel,
-} = require("../commands/voiceTempSettingHandler");
+} = require("../../commands/voiceTempSettingHandler");
 
 const guildLocks = new Map();
 
