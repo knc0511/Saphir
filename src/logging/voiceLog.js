@@ -13,13 +13,14 @@ async function sendLog(client, channelId, payload) {
   await logChannel.send(payload);
 }
 
-async function handleVoiceStateUpdate(client, oldState, newState) {
+async function handleVoiceStateUpdate(client, oldState, newState, dependencies = {}) {
+  const getSettings = dependencies.getGuildSettings ?? getGuildSettings;
+  const sendVoiceLog = dependencies.sendLog ?? sendLog;
   const guildId = newState.guild?.id ?? oldState.guild?.id;
   if (!guildId || isAutomationVoiceState(oldState.member) || isAutomationVoiceState(newState.member)) return;
 
-  let logRequest = null;
   await withGuildVoiceStateLock(guildId, async () => {
-    const settings = await getGuildSettings(guildId);
+    const settings = await getSettings(guildId);
     if (!settings?.VOICE_LOG_ENABLED) return;
 
     let payload = null;
@@ -28,11 +29,9 @@ async function handleVoiceStateUpdate(client, oldState, newState) {
     else if (oldState.channelId && newState.channelId && oldState.channelId !== newState.channelId) payload = buildMoveLog(oldState, newState);
 
     if (payload) {
-      logRequest = { channelId: settings.VOICE_LOG_CHANNEL_ID, payload };
+      await sendVoiceLog(client, settings.VOICE_LOG_CHANNEL_ID, payload);
     }
   });
-
-  if (logRequest) await sendLog(client, logRequest.channelId, logRequest.payload);
 }
 
 async function handleChannelUpdate(client, oldChannel, newChannel) {
@@ -47,11 +46,15 @@ async function handleChannelUpdate(client, oldChannel, newChannel) {
   }
 }
 
-module.exports = function registerVoiceLog(client) {
+function registerVoiceLog(client) {
   client.on("voiceStateUpdate", (oldState, newState) => {
     handleVoiceStateUpdate(client, oldState, newState).catch((error) => console.error("음성 상태 로그 처리 실패:", error));
   });
   client.on("channelUpdate", (oldChannel, newChannel) => {
     handleChannelUpdate(client, oldChannel, newChannel);
   });
-};
+}
+
+registerVoiceLog.__test__ = { handleVoiceStateUpdate };
+
+module.exports = registerVoiceLog;

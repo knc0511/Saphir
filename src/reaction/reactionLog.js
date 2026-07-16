@@ -5,6 +5,10 @@ function buildUserLine(userId, label) {
   return [`**${label}**`, `> <@${userId}> **(ID: ${userId})**`].join("\n");
 }
 
+function getReactionActorLabel(action) {
+  return action === "추가된" ? "반응을 단 유저" : "반응을 뺀 유저";
+}
+
 function buildMessageBlock(message) {
   const lines = ["**반응이 달린 메시지**"];
   const content = message?.content?.trim() ?? "";
@@ -77,7 +81,7 @@ async function handleReaction(client, reaction, user, action) {
         components: [
           { type: ComponentType.TextDisplay, content: `## 반응이 ${action === "추가된" ? "추가" : "제거"}되었어요` },
           { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
-          { type: ComponentType.TextDisplay, content: buildUserLine(user.id, `${action} 반응을 단 유저`) },
+          { type: ComponentType.TextDisplay, content: buildUserLine(user.id, getReactionActorLabel(action)) },
           ...buildReactionContent(reaction, message, action),
           { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
           { type: ComponentType.TextDisplay, content: `-# 반응 시각 - <t:${timestamp}:F> | <t:${timestamp}:T>` },
@@ -89,7 +93,11 @@ async function handleReaction(client, reaction, user, action) {
   }
 }
 
-module.exports = function registerReactionLog(client) {
+function registerReactionLog(client) {
   client.on("messageReactionAdd", (reaction, user) => handleReaction(client, reaction, user, "추가된"));
   client.on("messageReactionRemove", (reaction, user) => handleReaction(client, reaction, user, "제거된"));
-};
+}
+
+registerReactionLog.__test__ = { getReactionActorLabel };
+
+module.exports = registerReactionLog;

@@ -7,6 +7,12 @@ const os = require("node:os");
 const storage = require("../src/infrastructure/storage");
 const voiceTemp = require("../src/commands/voiceTempSettingHandler");
 const messageEditLog = require("../src/logging/messageEditLog");
+const voiceLog = require("../src/logging/voiceLog");
+const reactionLog = require("../src/reaction/reactionLog");
+const tempDump = require("../src/tempvoicechannel/TempDumpService");
+const { acknowledgeInteraction } = require("../src/app/interactionRouter");
+const { createRailRaClient } = require("../src/app/createClient");
+const { startDiscordRestWarmup, stopDiscordRestWarmup } = require("../src/app/restConnection");
 
 test("normalizeGuildSettings maps legacy fields and defaults", () => {
   const settings = storage.normalizeGuildSettings({
@@ -85,4 +91,354 @@ test("atomic writes remove invalid temp files on validation failure", async () =
   fs.writeFile = originalWriteFile;
   fs.stat = originalStat;
   fs.rm = originalRm;
+});
+
+test("legacy voice temp settings migrate once and preserve the legacy file", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "railra-voice-temp-"));
+  const legacyFile = path.join(root, "data", "voiceTempSettings.json");
+  const dataFile = path.join(root, "data", "settings", "voiceTempSettings.json");
+  const legacyData = {
+    guilds: {
+      guild: {
+        triggers: { trigger: { enabled: true } },
+        tempChannels: { temp: { ownerId: "owner", cleanupPending: true } },
+        numberReservations: {},
+      },
+    },
+  };
+  const legacyContent = `${JSON.stringify(legacyData, null, 2)}\n`;
+
+  try {
+    await fs.mkdir(path.dirname(legacyFile), { recursive: true });
+    await fs.writeFile(legacyFile, legacyContent, "utf8");
+
+    assert.deepEqual(await voiceTemp.__test__.loadDataFile(dataFile, legacyFile), legacyData);
+    assert.deepEqual(JSON.parse(await fs.readFile(dataFile, "utf8")), legacyData);
+    assert.equal(await fs.readFile(legacyFile, "utf8"), legacyContent);
+
+    await fs.writeFile(legacyFile, `${JSON.stringify({ guilds: { stale: {} } })}\n`, "utf8");
+    assert.deepEqual(await voiceTemp.__test__.loadDataFile(dataFile, legacyFile), legacyData);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("invalid current voice temp settings do not fall back to legacy data", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "railra-voice-temp-invalid-"));
+  const legacyFile = path.join(root, "data", "voiceTempSettings.json");
+  const dataFile = path.join(root, "data", "settings", "voiceTempSettings.json");
+
+  try {
+    await fs.mkdir(path.dirname(dataFile), { recursive: true });
+    await fs.writeFile(dataFile, "{invalid", "utf8");
+    await fs.writeFile(legacyFile, JSON.stringify({ guilds: { legacy: {} } }), "utf8");
+
+    await assert.rejects(() => voiceTemp.__test__.loadDataFile(dataFile, legacyFile), SyntaxError);
+    assert.equal(await fs.readFile(dataFile, "utf8"), "{invalid");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("voice temp migration propagates atomic write failures", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "railra-voice-temp-write-failure-"));
+  const legacyFile = path.join(root, "data", "voiceTempSettings.json");
+  const dataFile = path.join(root, "data", "settings", "voiceTempSettings.json");
+  const originalRename = fs.rename;
+
+  try {
+    await fs.mkdir(path.dirname(legacyFile), { recursive: true });
+    await fs.writeFile(legacyFile, JSON.stringify({ guilds: { legacy: {} } }), "utf8");
+    fs.rename = async () => {
+      const error = new Error("rename failed");
+      error.code = "ENOENT";
+      throw error;
+    };
+
+    await assert.rejects(
+      () => voiceTemp.__test__.loadDataFile(dataFile, legacyFile),
+      (error) => error?.code === "ENOENT",
+    );
+    await assert.rejects(() => fs.access(dataFile), (error) => error?.code === "ENOENT");
+
+    const settingsFiles = await fs.readdir(path.dirname(dataFile));
+    assert.deepEqual(settingsFiles, []);
+  } finally {
+    fs.rename = originalRename;
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("voice logs preserve event order while an earlier send is delayed", async () => {
+  const sent = [];
+  const dependencies = {
+    getGuildSettings: async () => ({
+      VOICE_LOG_ENABLED: true,
+      VOICE_LOG_CHANNEL_ID: "log-channel",
+    }),
+    sendLog: async (_client, _channelId, payload) => {
+      const channelBlock = payload.components[0].components.find((component) =>
+        component.content?.includes("**입장한 통화방**"),
+      );
+      const eventId = channelBlock.content.includes("<#first>") ? "first" : "second";
+      if (eventId === "first") {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      }
+      sent.push(eventId);
+    },
+  };
+  const createJoinStates = (channelId, userId) => [
+    { guild: { id: "guild" }, channelId: null, member: { user: { id: userId } } },
+    {
+      guild: { id: "guild" },
+      channelId,
+      channel: { name: channelId },
+      member: { user: { id: userId } },
+    },
+  ];
+  const [firstOld, firstNew] = createJoinStates("first", "user-1");
+  const [secondOld, secondNew] = createJoinStates("second", "user-2");
+
+  await Promise.all([
+    voiceLog.__test__.handleVoiceStateUpdate({}, firstOld, firstNew, dependencies),
+    voiceLog.__test__.handleVoiceStateUpdate({}, secondOld, secondNew, dependencies),
+  ]);
+
+  assert.deepEqual(sent, ["first", "second"]);
+});
+
+test("reaction removal labels the user who removed the reaction", () => {
+  assert.equal(reactionLog.__test__.getReactionActorLabel("추가된"), "반응을 단 유저");
+  assert.equal(reactionLog.__test__.getReactionActorLabel("제거된"), "반응을 뺀 유저");
+});
+
+test("chat input interactions are acknowledged with an ephemeral defer", async () => {
+  let deferOptions;
+  const interaction = {
+    replied: false,
+    deferred: false,
+    isChatInputCommand: () => true,
+    deferReply: async (options) => { deferOptions = options; },
+  };
+
+  assert.equal(await acknowledgeInteraction(interaction), true);
+  assert.equal(deferOptions.flags != null, true);
+});
+
+test("component interactions are acknowledged before handler work", async () => {
+  let deferred = false;
+  const interaction = {
+    replied: false,
+    deferred: false,
+    isChatInputCommand: () => false,
+    deferUpdate: async () => { deferred = true; },
+  };
+
+  assert.equal(await acknowledgeInteraction(interaction), true);
+  assert.equal(deferred, true);
+});
+
+test("expired interactions stop routing without throwing", async () => {
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  const interaction = {
+    id: "expired",
+    createdTimestamp: Date.now() - 4000,
+    replied: false,
+    deferred: false,
+    isChatInputCommand: () => true,
+    deferReply: async () => {
+      const error = new Error("Unknown interaction");
+      error.code = 10062;
+      throw error;
+    },
+  };
+
+  try {
+    assert.equal(await acknowledgeInteraction(interaction), false);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test("railra client uses a reusable REST dispatcher", () => {
+  const client = createRailRaClient();
+
+  try {
+    assert.equal(typeof client.options.rest.agent?.dispatch, "function");
+  } finally {
+    client.destroy();
+  }
+});
+
+test("discord REST warmup reuses one timer per client", async () => {
+  let calls = 0;
+  const client = {
+    rest: {
+      get: async () => { calls += 1; },
+    },
+  };
+
+  const firstTimer = startDiscordRestWarmup(client, { intervalMs: 60_000, logger: () => {} });
+  const secondTimer = startDiscordRestWarmup(client, { intervalMs: 60_000, logger: () => {} });
+
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(firstTimer, secondTimer);
+    assert.equal(calls, 1);
+  } finally {
+    stopDiscordRestWarmup(client);
+  }
+});
+
+test("temp dump skips extraction when dump logging is disabled", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "railra-temp-dump-disabled-"));
+  const dumpDir = path.join(root, "dumps");
+  const channelId = "disabled-channel";
+  const outputPath = tempDump.dumpPath(channelId, dumpDir);
+  const temporaryPath = `${outputPath}.tmp`;
+  let fetchCalls = 0;
+  const states = [];
+
+  try {
+    await fs.mkdir(dumpDir, { recursive: true });
+    await fs.writeFile(outputPath, "stale", "utf8");
+    await fs.writeFile(temporaryPath, "stale", "utf8");
+
+    const result = await tempDump.dumpTempChannel(
+      {
+        channels: {
+          fetch: async () => {
+            fetchCalls += 1;
+            throw new Error("channel should not be fetched");
+          },
+        },
+      },
+      "guild",
+      channelId,
+      {},
+      {
+        dumpDir,
+        getGuildSettings: async () => ({
+          TEMP_CHANNEL_DUMP_ENABLED: false,
+          TEMP_CHANNEL_DUMP_CHANNEL_ID: "log-channel",
+        }),
+        setTempDumpState: async (_guildId, _channelId, state) => { states.push(state); },
+      },
+    );
+
+    assert.deepEqual(result, {
+      skipped: true,
+      reason: tempDump.__test__.DUMP_SKIP_REASON_NOT_CONFIGURED,
+    });
+    assert.equal(fetchCalls, 0);
+    assert.deepEqual(states, []);
+    await assert.rejects(() => fs.access(outputPath), (error) => error?.code === "ENOENT");
+    await assert.rejects(() => fs.access(temporaryPath), (error) => error?.code === "ENOENT");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("temp dump skips extraction when dump channel is not configured", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "railra-temp-dump-missing-channel-"));
+  let fetchCalls = 0;
+
+  try {
+    const result = await tempDump.dumpTempChannel(
+      {
+        channels: {
+          fetch: async () => {
+            fetchCalls += 1;
+            throw new Error("channel should not be fetched");
+          },
+        },
+      },
+      "guild",
+      "missing-channel",
+      {},
+      {
+        dumpDir: path.join(root, "dumps"),
+        getGuildSettings: async () => ({
+          TEMP_CHANNEL_DUMP_ENABLED: true,
+          TEMP_CHANNEL_DUMP_CHANNEL_ID: null,
+        }),
+      },
+    );
+
+    assert.equal(result.skipped, true);
+    assert.equal(result.reason, tempDump.__test__.DUMP_SKIP_REASON_NOT_CONFIGURED);
+    assert.equal(fetchCalls, 0);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("temp dump uploads configured dumps and removes the local file", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "railra-temp-dump-upload-"));
+  const dumpDir = path.join(root, "dumps");
+  const channelId = "upload-channel";
+  const states = [];
+  const sent = [];
+  const messages = new Map([
+    ["message-1", {
+      id: "message-1",
+      createdTimestamp: 1,
+      author: { tag: "user", id: "user-id" },
+      content: "hello",
+      attachments: new Map(),
+      embeds: [],
+    }],
+  ]);
+  messages.last = () => messages.values().next().value;
+  const logChannel = {
+    isTextBased: () => true,
+    send: async (payload) => { sent.push(payload); },
+  };
+  const sourceChannel = {
+    name: "temp",
+    isTextBased: () => true,
+    messages: {
+      fetch: async () => messages,
+    },
+    guild: {
+      members: {
+        fetch: async () => ({ user: { tag: "owner", username: "owner" } }),
+      },
+    },
+  };
+
+  try {
+    const result = await tempDump.dumpTempChannel(
+      {
+        channels: {
+          fetch: async (id) => (id === "log-channel" ? logChannel : sourceChannel),
+        },
+      },
+      "guild",
+      channelId,
+      { ownerId: "owner-id" },
+      {
+        dumpDir,
+        getGuildSettings: async () => ({
+          TEMP_CHANNEL_DUMP_ENABLED: true,
+          TEMP_CHANNEL_DUMP_CHANNEL_ID: "log-channel",
+        }),
+        getVoiceTempSettings: async () => ({
+          tempChannels: {
+            [channelId]: { ownerId: "owner-id" },
+          },
+        }),
+        setTempDumpState: async (_guildId, _channelId, state) => { states.push(state); },
+      },
+    );
+
+    assert.deepEqual(result, { skipped: false, path: tempDump.dumpPath(channelId, dumpDir) });
+    assert.deepEqual(states, ["pending", "completed"]);
+    assert.equal(sent.length, 2);
+    await assert.rejects(() => fs.access(result.path), (error) => error?.code === "ENOENT");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });

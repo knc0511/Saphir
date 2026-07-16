@@ -1,13 +1,39 @@
-function formatMessage(message) {
+function formatAttachmentMetadata(message, attachmentDumpMap = new Map()) {
+  const downloaded = attachmentDumpMap.get(message.id) ?? [];
+  if (downloaded.length) {
+    return downloaded.map((attachment, index) => [
+      `attachment ${index + 1}:`,
+      `  original: ${attachment.originalName}`,
+      `  saved: ${attachment.storedName}`,
+      `  contentType: ${attachment.contentType ?? "unknown"}`,
+      `  size: ${attachment.size ?? "unknown"}`,
+      `  url: ${attachment.url}`,
+      `  status: ${attachment.status}`,
+    ].join("\n"));
+  }
+
+  return [...(message.attachments?.values?.() ?? [])]
+    .map((attachment, index) => [
+      `attachment ${index + 1}:`,
+      `  original: ${attachment.name ?? "unknown"}`,
+      `  saved: (not downloaded)`,
+      `  contentType: ${attachment.contentType ?? "unknown"}`,
+      `  size: ${attachment.size ?? "unknown"}`,
+      `  url: ${attachment.url ?? "(no url)"}`,
+      `  status: metadata_only`,
+    ].join("\n"));
+}
+
+function formatMessage(message, attachmentDumpMap = new Map()) {
   const timestamp = new Date(message.createdTimestamp).toISOString();
   const author = message.author ? `${message.author.tag ?? message.author.username} (${message.author.id})` : "Unknown";
   const content = message.content?.trim() || "(no content)";
-  const attachments = [...(message.attachments?.values?.() ?? [])].map((attachment) => attachment.url);
+  const attachments = formatAttachmentMetadata(message, attachmentDumpMap);
   const embeds = message.embeds?.length ?? 0;
-  return [`[${timestamp}] ${author}`, content, attachments.length ? `attachments: ${attachments.join(", ")}` : null, `embeds: ${embeds}`].filter(Boolean).join("\n");
+  return [`[${timestamp}] ${author}`, content, ...attachments, `embeds: ${embeds}`].filter(Boolean).join("\n");
 }
 
-function formatGroupedMessages(messages) {
+function formatGroupedMessages(messages, attachmentDumpMap = new Map()) {
   const grouped = new Map();
   for (const message of messages) {
     const key = message.author?.id ?? "unknown";
@@ -25,7 +51,7 @@ function formatGroupedMessages(messages) {
       "",
       ...group.flatMap((message) => [
         `[${new Date(message.createdTimestamp).toISOString()}]`,
-        formatMessage(message).split("\n").slice(1).join("\n"),
+        formatMessage(message, attachmentDumpMap).split("\n").slice(1).join("\n"),
         "",
       ]),
     ].join("\n").trimEnd();
