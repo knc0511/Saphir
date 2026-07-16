@@ -1,6 +1,6 @@
 const fs = require("fs/promises");
 const path = require("path");
-const { ButtonBuilder, ButtonStyle } = require("discord.js");
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-api-types/v10");
 const { withRetry } = require("../utils/retryOperation");
 
@@ -318,29 +318,78 @@ async function setTempDumpState(guildId, channelId, dumpState) {
   });
 }
 
-const isTempTriggerChannel = (settings, id) => Boolean(id && settings.triggers?.[id]?.enabled);
+function isTriggerStateEnabled(triggerState) {
+  return Boolean(triggerState?.enabled);
+}
+
+const isTempTriggerChannel = (settings, id) => Boolean(id && isTriggerStateEnabled(settings.triggers?.[id]));
 const isCreatedTempChannel = (settings, id) => Boolean(id && settings.tempChannels?.[id]);
 const isTempChannelDisabled = (settings, id) => Boolean(id && settings.tempChannels?.[id]?.disabled);
 const isTempDumpCompletedChannel = (settings, id) => settings.tempChannels?.[id]?.dump?.state === "completed";
 
 function formatChannelMention(id) { return id ? `<#${id}>` : "(지정되지 않음)"; }
+function getEnabledTriggerEntries(settings) {
+  return Object.entries(settings.triggers ?? {}).filter(([, triggerState]) => isTriggerStateEnabled(triggerState));
+}
+
+function formatEnabledTriggerList(settings) {
+  const enabledTriggers = getEnabledTriggerEntries(settings);
+  if (!enabledTriggers.length) return "활성화된 트리거 채널이 없습니다.";
+  return enabledTriggers.map(([channelId]) => `• ${formatChannelMention(channelId)}`).join("\n");
+}
+
 function getContextChannelId(interaction, fallback = null) { const [, id] = String(interaction.customId ?? "").split(":"); return id || fallback || interaction.channelId; }
 
 function buildPanel(settings, channelId) {
   const enabled = isTempTriggerChannel(settings, channelId);
-  const triggerCount = Object.keys(settings.triggers).length;
-  const tempCount = Object.keys(settings.tempChannels).length;
+  const enabledTriggerEntries = getEnabledTriggerEntries(settings);
+  const triggerCount = enabledTriggerEntries.length;
+  const tempCount = Object.keys(settings.tempChannels ?? {}).length;
+  const buttonRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`voicetemp_true:${channelId}`).setLabel("활성화").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`voicetemp_false:${channelId}`).setLabel("비활성화").setStyle(ButtonStyle.Danger),
+  );
+
   return {
     flags: MessageFlags.IsComponentsV2,
-    components: [{ type: ComponentType.Container, accentColor: 0x5cff9d, components: [
-      { type: ComponentType.TextDisplay, content: "## 임시통화방설정" },
-      { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
-      { type: ComponentType.TextDisplay, content: [`현재 설정 채널: ${formatChannelMention(channelId)}`, `상태: ${enabled ? "활성화" : "비활성화"}`, `트리거 ${triggerCount}개 | 생성 채널 ${tempCount}개`].join("\n") },
-      { type: ComponentType.ActionRow, components: [
-        new ButtonBuilder().setCustomId(`voicetemp_true:${channelId}`).setLabel("활성화").setStyle(ButtonStyle.Success).toJSON(),
-        new ButtonBuilder().setCustomId(`voicetemp_false:${channelId}`).setLabel("비활성화").setStyle(ButtonStyle.Danger).toJSON(),
-      ] },
-    ] }],
+    components: [
+      {
+        type: ComponentType.Container,
+        accentColor: 0x5cff9d,
+        components: [
+          { type: ComponentType.TextDisplay, content: "## 임시통화방설정" },
+          { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
+          {
+            type: ComponentType.TextDisplay,
+            content: [
+              `현재 설정 채널: ${formatChannelMention(channelId)}`,
+              `상태: ${enabled ? "활성화" : "비활성화"}`,
+              `활성 트리거 수: ${triggerCount}개`,
+              `생성 채널 수: ${tempCount}개`,
+            ].join("\n"),
+          },
+          { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
+          {
+            type: ComponentType.TextDisplay,
+            content: [
+              "### 활성 트리거 채널 목록",
+              formatEnabledTriggerList(settings),
+            ].join("\n"),
+          },
+          { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
+          {
+            type: ComponentType.TextDisplay,
+            content: [
+              "이건 리스트 입니다. 활성화된 트리거 채널만 표시합니다.",
+              "활성화 버튼은 현재 채널을 트리거로 등록합니다.",
+              "비활성화 버튼은 등록을 해제합니다.",
+            ].join("\n"),
+          },
+          { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
+          buttonRow.toJSON(),
+        ],
+      },
+    ],
   };
 }
 

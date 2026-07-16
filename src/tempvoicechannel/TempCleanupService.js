@@ -1,4 +1,4 @@
-const {
+﻿const {
   getVoiceTempSettings,
   getPendingTempCleanupChannels,
   getTrackedTempChannels,
@@ -13,10 +13,23 @@ function isMissingChannelError(error) {
   return error?.code === 10003 || error?.rawError?.code === 10003;
 }
 
-const orphanMonitorTimers = new WeakMap();
+function buildInitialTempChannelName(meta) {
+  return meta?.number ? `${meta.number} 임시 통화방` : "대칭 없음";
+}
 
-function isMissingChannelError(error) {
-  return error?.code === 10003 || error?.rawError?.code === 10003;
+function buildDumpDependencies(dependencies) {
+  return {
+    attachmentSizeLimit: dependencies.attachmentSizeLimit ?? null,
+    createSplitZip: dependencies.createSplitZip,
+    fs: dependencies.fs,
+    downloadAttachment: dependencies.downloadAttachment,
+    downloadRetryAttempts: dependencies.downloadRetryAttempts,
+    downloadRetryCooldownMs: dependencies.downloadRetryCooldownMs,
+    restRetryAttempts: dependencies.restRetryAttempts,
+    restRetryCooldownMs: dependencies.restRetryCooldownMs,
+    sleep: dependencies.sleep,
+    restSleep: dependencies.restSleep,
+  };
 }
 
 async function cleanupEmptyTrackedChannel(client, item, dependencies = {}) {
@@ -39,10 +52,10 @@ async function cleanupEmptyTrackedChannel(client, item, dependencies = {}) {
     if (currentMeta?.dump?.state !== "completed") {
       await dumpChannel(client, guildId, channelId, {
         deletedAt: Math.floor(Date.now() / 1000),
-        initialName: currentMeta?.number ? `${currentMeta.number} 임시 통화방` : "알 수 없음",
-        finalName: discordChannel.name ?? "알 수 없음",
+        initialName: buildInitialTempChannelName(currentMeta),
+        finalName: discordChannel.name ?? "대칭 없음",
         ownerId: currentMeta?.ownerId ?? null,
-      });
+      }, buildDumpDependencies(dependencies));
     }
 
     const latestChannel = await client.channels.fetch(channelId, { force: true }).catch(() => null);
@@ -51,7 +64,7 @@ async function cleanupEmptyTrackedChannel(client, item, dependencies = {}) {
       return "retained";
     }
 
-    await (latestChannel ?? discordChannel).delete("임시 통화방 고아 채널 정리");
+    await (latestChannel ?? discordChannel).delete("임시 통화방 정리");
     await removeChannel(guildId, channelId);
     return "deleted";
   } catch (error) {
@@ -121,9 +134,6 @@ async function sweepTrackedTempChannels(client, dependencies = {}) {
 }
 
 function startTempOrphanChannelMonitor(client, options = {}) {
-  if (orphanMonitorTimers.has(client)) return orphanMonitorTimers.get(client).timer;
-
-  const intervalMs = options.intervalMs ?? 30_000;
   const logger = options.logger ?? null;
   let running = false;
 
@@ -143,21 +153,15 @@ function startTempOrphanChannelMonitor(client, options = {}) {
     }
   };
 
-  const timer = setInterval(runSweep, intervalMs);
-  timer.unref?.();
-  orphanMonitorTimers.set(client, { timer, runSweep });
-  return timer;
+  void runSweep();
+  return null;
 }
 
 function stopTempOrphanChannelMonitor(client) {
-  const entry = orphanMonitorTimers.get(client);
-  if (!entry) return false;
-  clearInterval(entry.timer);
-  orphanMonitorTimers.delete(client);
-  return true;
+  return false;
 }
 
-async function reprocessPendingTempCleanups(client) {
+async function reprocessPendingTempCleanups(client, dependencies = {}) {
   const pending = await getPendingTempCleanupChannels();
   const results = { checked: pending.length, removed: 0, retained: 0, retried: 0 };
 
@@ -199,10 +203,10 @@ async function reprocessPendingTempCleanups(client) {
             deletedAt: currentMeta.cleanupLastFailedAt
               ? Math.floor(currentMeta.cleanupLastFailedAt / 1000)
               : Math.floor(Date.now() / 1000),
-            initialName: currentMeta.number ? `${currentMeta.number} 임시 통화방` : "알 수 없음",
-            finalName: channel.name ?? "알 수 없음",
+            initialName: buildInitialTempChannelName(currentMeta),
+            finalName: channel.name ?? "대칭 없음",
             ownerId: currentMeta.ownerId ?? null,
-          });
+          }, buildDumpDependencies(dependencies));
         }
 
         const latestChannel = await withRetry(() => client.channels.fetch(channelId, { force: true })).catch((error) => {
@@ -216,7 +220,7 @@ async function reprocessPendingTempCleanups(client) {
         }
 
         if (latestChannel) {
-          await withRetry(() => latestChannel.delete("임시 통화방 재처리 정리"));
+          await withRetry(() => latestChannel.delete("임시 통화방 재정리"));
         }
         await removeCreatedTempChannel(guildId, channelId).catch(() => {});
         results.retried += 1;
@@ -243,6 +247,7 @@ module.exports = {
   startTempOrphanChannelMonitor,
   stopTempOrphanChannelMonitor,
   __test__: {
+    buildInitialTempChannelName,
     cleanupEmptyTrackedChannel,
     isMissingChannelError,
   },

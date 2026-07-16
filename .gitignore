@@ -8,8 +8,7 @@
 /data/settings/*.json
 /data/settings/*.tmp
 /data/cache/*.json
-/data/dumps/*.txt
-/data/dumps/*.txt.tmp
+/data/dumps/*
 
 # Node.js dependencies
 /node_modules

@@ -1,6 +1,8 @@
 const { ActivityType, Client, GatewayIntentBits, Partials } = require("discord.js");
 const { createDiscordRestAgent } = require("./restConnection");
 
+const DISCORD_REST_TIMEOUT_MS = 120_000;
+
 function createRailRaClient() {
   return new Client({
     intents: [
@@ -13,6 +15,7 @@ function createRailRaClient() {
     partials: [Partials.Message, Partials.Channel, Partials.GuildMember, Partials.Reaction],
     rest: {
       agent: createDiscordRestAgent(),
+      timeout: DISCORD_REST_TIMEOUT_MS,
     },
   });
 }
@@ -30,6 +33,7 @@ function applyIdlePresence(client) {
 }
 
 module.exports = {
+  DISCORD_REST_TIMEOUT_MS,
   createRailRaClient,
   applyIdlePresence,
 };
