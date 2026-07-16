@@ -1,4 +1,4 @@
-﻿const fs = require("fs/promises");
+const fs = require("fs/promises");
 const path = require("path");
 const { ButtonBuilder, ButtonStyle } = require("discord.js");
 const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-api-types/v10");
@@ -6,22 +6,22 @@ const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-a
 const RAILRA_ROOT_DIR = process.env.RAILRA_ROOT_DIR ?? path.join(__dirname, "..", "..");
 const DATA_FILE = path.join(RAILRA_ROOT_DIR, "data", "voiceTempSettings.json");
 const DEFAULT_DATA = { guilds: {} };
-
 let writeQueue = Promise.resolve();
 
-function withWriteLock(operation) {
-  const next = writeQueue.then(operation, operation);
-  writeQueue = next.catch(() => {});
-  return next;
+const createDefaultGuildState = () => ({ triggers: {}, tempChannels: {} });
+
+function normalizeGuildState(raw = {}) {
+  return {
+    triggers: raw.triggers && typeof raw.triggers === "object" ? raw.triggers : {},
+    tempChannels: raw.tempChannels && typeof raw.tempChannels === "object" ? raw.tempChannels : {},
+  };
 }
 
 async function readData() {
   try {
-    const raw = await fs.readFile(DATA_FILE, "utf8");
-    const parsed = JSON.parse(raw);
-    return {
-      guilds: typeof parsed.guilds === "object" && parsed.guilds ? parsed.guilds : {},
-    };
+    const parsed = JSON.parse(await fs.readFile(DATA_FILE, "utf8"));
+    const guilds = parsed.guilds && typeof parsed.guilds === "object" ? parsed.guilds : {};
+    return { guilds: Object.fromEntries(Object.entries(guilds).map(([id, state]) => [id, normalizeGuildState(state)])) };
   } catch {
     return { ...DEFAULT_DATA };
   }
@@ -32,270 +32,103 @@ async function writeData(data) {
   await fs.writeFile(DATA_FILE, `${JSON.stringify(data, null, 2)}\n`, "utf8");
 }
 
-async function getVoiceTempSettings(guildId) {
-  const data = await readData();
-  data.guilds[guildId] ??= {
-    VOICE_TEMP_CHANNELS: {},
-    VOICE_TEMP_CREATED_CHANNEL_IDS: [],
-    VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS: [],
-    VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS: [],
-  };
-  data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
-  data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
-  data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS ??= [];
-  data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS ??= [];
-  return data.guilds[guildId];
+function withWriteLock(operation) {
+  const next = writeQueue.then(operation, operation);
+  writeQueue = next.catch(() => {});
+  return next;
 }
 
-async function setVoiceTempChannel(guildId, channelId, enabled) {
+async function getVoiceTempSettings(guildId) {
+  const data = await readData();
+  return normalizeGuildState(data.guilds[guildId]);
+}
+
+async function updateGuildState(guildId, updater) {
   return withWriteLock(async () => {
     const data = await readData();
-    data.guilds[guildId] ??= {
-      VOICE_TEMP_CHANNELS: {},
-      VOICE_TEMP_CREATED_CHANNEL_IDS: [],
-      VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS: [],
-      VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS: [],
-    };
-    data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
-    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
-    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS ??= [];
-    data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS ??= [];
-    data.guilds[guildId].VOICE_TEMP_CHANNELS[channelId] = Boolean(enabled);
+    const state = normalizeGuildState(data.guilds[guildId]);
+    data.guilds[guildId] = normalizeGuildState(await updater(state) || state);
     await writeData(data);
     return data.guilds[guildId];
   });
 }
 
-async function addCreatedTempChannel(guildId, channelId) {
-  return withWriteLock(async () => {
-    const data = await readData();
-    data.guilds[guildId] ??= {
-      VOICE_TEMP_CHANNELS: {},
-      VOICE_TEMP_CREATED_CHANNEL_IDS: [],
-      VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS: [],
-      VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS: [],
+async function setVoiceTempChannel(guildId, channelId, enabled) {
+  return updateGuildState(guildId, (state) => {
+    if (enabled) state.triggers[channelId] = { enabled: true };
+    else delete state.triggers[channelId];
+    return state;
+  });
+}
+
+async function addCreatedTempChannel(guildId, channelId, metadata = {}) {
+  return updateGuildState(guildId, (state) => {
+    state.tempChannels[channelId] = {
+      parentId: metadata.parentId ?? null,
+      ownerId: metadata.ownerId ?? null,
+      disabled: Boolean(metadata.disabled),
+      dump: { state: metadata.dumpState ?? "none" },
     };
-    data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
-    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
-    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS ??= [];
-    data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS ??= [];
-
-    if (!data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.includes(channelId)) {
-      data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.push(channelId);
-      await writeData(data);
-    }
-
-    return data.guilds[guildId];
+    return state;
   });
 }
 
 async function removeCreatedTempChannel(guildId, channelId) {
-  return withWriteLock(async () => {
-    const data = await readData();
-    data.guilds[guildId] ??= {
-      VOICE_TEMP_CHANNELS: {},
-      VOICE_TEMP_CREATED_CHANNEL_IDS: [],
-      VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS: [],
-      VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS: [],
-    };
-    data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
-    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
-    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS ??= [];
-    data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS ??= [];
+  return updateGuildState(guildId, (state) => { delete state.tempChannels[channelId]; return state; });
+}
 
-    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS = data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS.filter((id) => id !== channelId);
-    await writeData(data);
-    return data.guilds[guildId];
+async function setTempChannelDisabled(guildId, channelId, disabled) {
+  return updateGuildState(guildId, (state) => {
+    if (state.tempChannels[channelId]) state.tempChannels[channelId].disabled = Boolean(disabled);
+    return state;
   });
 }
 
-async function addTempDumpPendingChannel(guildId, channelId) {
-  return withWriteLock(async () => {
-    const data = await readData();
-    data.guilds[guildId] ??= {
-      VOICE_TEMP_CHANNELS: {},
-      VOICE_TEMP_CREATED_CHANNEL_IDS: [],
-      VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS: [],
-      VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS: [],
-    };
-    data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
-    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
-    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS ??= [];
-    data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS ??= [];
-
-    if (!data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS.includes(channelId)) {
-      data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS.push(channelId);
-    }
-    data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS = data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS.filter((id) => id !== channelId);
-    await writeData(data);
-    return data.guilds[guildId];
+async function setTempDumpState(guildId, channelId, dumpState) {
+  return updateGuildState(guildId, (state) => {
+    if (state.tempChannels[channelId]) state.tempChannels[channelId].dump = { state: dumpState };
+    return state;
   });
 }
 
-async function removeTempDumpPendingChannel(guildId, channelId) {
-  return withWriteLock(async () => {
-    const data = await readData();
-    data.guilds[guildId] ??= {
-      VOICE_TEMP_CHANNELS: {},
-      VOICE_TEMP_CREATED_CHANNEL_IDS: [],
-      VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS: [],
-      VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS: [],
-    };
-    data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
-    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
-    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS ??= [];
-    data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS ??= [];
+const isTempTriggerChannel = (settings, id) => Boolean(id && settings.triggers?.[id]?.enabled);
+const isCreatedTempChannel = (settings, id) => Boolean(id && settings.tempChannels?.[id]);
+const isTempChannelDisabled = (settings, id) => Boolean(id && settings.tempChannels?.[id]?.disabled);
+const isTempDumpPendingChannel = (settings, id) => settings.tempChannels?.[id]?.dump?.state === "pending";
+const isTempDumpCompletedChannel = (settings, id) => settings.tempChannels?.[id]?.dump?.state === "completed";
 
-    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS = data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS.filter((id) => id !== channelId);
-    await writeData(data);
-    return data.guilds[guildId];
-  });
-}
+function formatChannelMention(id) { return id ? `<#${id}>` : "(지정되지 않음)"; }
+function getContextChannelId(interaction, fallback = null) { const [, id] = String(interaction.customId ?? "").split(":"); return id || fallback || interaction.channelId; }
 
-async function markTempDumpCompletedChannel(guildId, channelId) {
-  return withWriteLock(async () => {
-    const data = await readData();
-    data.guilds[guildId] ??= {
-      VOICE_TEMP_CHANNELS: {},
-      VOICE_TEMP_CREATED_CHANNEL_IDS: [],
-      VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS: [],
-      VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS: [],
-    };
-    data.guilds[guildId].VOICE_TEMP_CHANNELS ??= {};
-    data.guilds[guildId].VOICE_TEMP_CREATED_CHANNEL_IDS ??= [];
-    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS ??= [];
-    data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS ??= [];
-
-    data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS = data.guilds[guildId].VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS.filter((id) => id !== channelId);
-    if (!data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS.includes(channelId)) {
-      data.guilds[guildId].VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS.push(channelId);
-    }
-    await writeData(data);
-    return data.guilds[guildId];
-  });
-}
-
-function isTempTriggerChannel(settings, channelId) {
-  return Boolean(channelId && settings.VOICE_TEMP_CHANNELS?.[channelId]);
-}
-
-function isCreatedTempChannel(settings, channelId) {
-  return Boolean(channelId && settings.VOICE_TEMP_CREATED_CHANNEL_IDS?.includes(channelId));
-}
-
-function isTempDumpPendingChannel(settings, channelId) {
-  return Boolean(channelId && settings.VOICE_TEMP_DUMP_PENDING_CHANNEL_IDS?.includes(channelId));
-}
-
-function isTempDumpCompletedChannel(settings, channelId) {
-  return Boolean(channelId && settings.VOICE_TEMP_DUMP_COMPLETED_CHANNEL_IDS?.includes(channelId));
-}
-
-function formatChannelMention(channelId) {
-  return channelId ? `(<#${channelId}>)` : "(지정되지않음)";
-}
-
-function formatCurrentStatus(enabled) {
-  return enabled ? "활성화" : "비활성화";
-}
-
-function formatTriggerList(settings) {
-  const enabledChannels = Object.entries(settings.VOICE_TEMP_CHANNELS ?? {})
-    .filter(([, enabled]) => Boolean(enabled))
-    .map(([channelId]) => formatChannelMention(channelId));
-
-  if (!enabledChannels.length) return "없음";
-  return enabledChannels.map((channel) => `> ${channel}`).join("\n");
-}
-
-function formatCreatedChannelSummary(settings) {
-  const createdChannels = settings.VOICE_TEMP_CREATED_CHANNEL_IDS ?? [];
-  return `${createdChannels.length}개`;
-}
-
-function getContextChannelId(interaction, fallback = null) {
-  const [, channelId] = String(interaction.customId ?? "").split(":");
-  return channelId || fallback || interaction.channelId;
-}
-
-function buildPanel(settings, contextChannelId) {
-  const enabled = Boolean(settings.VOICE_TEMP_CHANNELS?.[contextChannelId]);
+function buildPanel(settings, channelId) {
+  const enabled = isTempTriggerChannel(settings, channelId);
+  const triggerCount = Object.keys(settings.triggers).length;
+  const tempCount = Object.keys(settings.tempChannels).length;
   return {
     flags: MessageFlags.IsComponentsV2,
-    components: [
-      {
-        type: ComponentType.Container,
-        accentColor: 0x5cff9d,
-        components: [
-          { type: ComponentType.TextDisplay, content: "## 임시통화방설정" },
-          { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
-          { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
-          {
-            type: ComponentType.TextDisplay,
-            content: [
-              `### 현재 설정된 채널: ${formatChannelMention(contextChannelId)}`,
-              `선택 채널 상태: ${formatCurrentStatus(enabled)}`,
-             `현재 생성된 임시통화방 수: ${formatCreatedChannelSummary(settings)}`,
-              "",
-              `활성화된 트리거 채널\n${formatTriggerList(settings)}`,
-            ].join("\n"),
-          },
-          { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
-          {
-            type: ComponentType.ActionRow,
-            components: [
-              new ButtonBuilder().setCustomId(`voicetemp_true:${contextChannelId}`).setLabel("활성화").setStyle(ButtonStyle.Success).toJSON(),
-              new ButtonBuilder().setCustomId(`voicetemp_false:${contextChannelId}`).setLabel("비활성화").setStyle(ButtonStyle.Danger).toJSON(),
-            ],
-          },
-        ],
-      },
-    ],
+    components: [{ type: ComponentType.Container, accentColor: 0x5cff9d, components: [
+      { type: ComponentType.TextDisplay, content: "## 임시통화방설정" },
+      { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
+      { type: ComponentType.TextDisplay, content: [`현재 설정 채널: ${formatChannelMention(channelId)}`, `상태: ${enabled ? "활성화" : "비활성화"}`, `트리거 ${triggerCount}개 | 생성 채널 ${tempCount}개`].join("\n") },
+      { type: ComponentType.ActionRow, components: [
+        new ButtonBuilder().setCustomId(`voicetemp_true:${channelId}`).setLabel("활성화").setStyle(ButtonStyle.Success).toJSON(),
+        new ButtonBuilder().setCustomId(`voicetemp_false:${channelId}`).setLabel("비활성화").setStyle(ButtonStyle.Danger).toJSON(),
+      ] },
+    ] }],
   };
 }
 
-async function registerVoiceTempSettingCommand(client) {
-  if (!client.application) return;
-  console.log("◇ voicetemp 명령어를 등록했습니다.");
-}
-
+async function registerVoiceTempSettingCommand() {}
 async function handleVoiceTempSetting(interaction) {
-  const current = await getVoiceTempSettings(interaction.guildId);
   const channelId = interaction.options.getChannel("채널")?.id ?? interaction.channelId;
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  await interaction.editReply(await buildPanel(current, channelId));
+  await interaction.editReply(buildPanel(await getVoiceTempSettings(interaction.guildId), channelId));
 }
-
 async function handleVoiceTempSettingComponent(interaction) {
-  if (interaction.customId.startsWith("voicetemp_true") || interaction.customId.startsWith("voicetemp_false")) {
-    const enabled = interaction.customId.startsWith("voicetemp_true");
-    const contextChannelId = getContextChannelId(interaction);
-    const updated = await setVoiceTempChannel(interaction.guildId, contextChannelId, enabled);
-    await interaction.update(await buildPanel(updated, contextChannelId));
-  }
+  if (!/^voicetemp_(true|false)/.test(interaction.customId)) return;
+  const channelId = getContextChannelId(interaction);
+  const updated = await setVoiceTempChannel(interaction.guildId, channelId, interaction.customId.startsWith("voicetemp_true"));
+  await interaction.update(buildPanel(updated, channelId));
 }
 
-module.exports = {
-  registerVoiceTempSettingCommand,
-  handleVoiceTempSetting,
-  handleVoiceTempSettingComponent,
-  getVoiceTempSettings,
-  setVoiceTempChannel,
-  addCreatedTempChannel,
-  removeCreatedTempChannel,
-  addTempDumpPendingChannel,
-  removeTempDumpPendingChannel,
-  markTempDumpCompletedChannel,
-  isTempTriggerChannel,
-  isCreatedTempChannel,
-  isTempDumpPendingChannel,
-  isTempDumpCompletedChannel,
-};
-
-
-
-
-
-
-
-
+module.exports = { registerVoiceTempSettingCommand, handleVoiceTempSetting, handleVoiceTempSettingComponent, getVoiceTempSettings, setVoiceTempChannel, addCreatedTempChannel, removeCreatedTempChannel, setTempChannelDisabled, setTempDumpState, isTempTriggerChannel, isCreatedTempChannel, isTempChannelDisabled, isTempDumpPendingChannel, isTempDumpCompletedChannel };
