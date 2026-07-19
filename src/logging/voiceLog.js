@@ -1,4 +1,5 @@
-const { getGuildSettings } = require("../infrastructure/storage");
+﻿const { getGuildSettings } = require("../infrastructure/storage");
+const { getVoiceTempSettings, isCreatedTempChannel } = require("../commands/voiceTempSettingHandler");
 const { isAutomationVoiceState } = require("../utils/eventGuards");
 const { withGuildVoiceStateLock } = require("../utils/voiceStateLock");
 const { buildJoinLog, buildLeaveLog, buildMoveLog, buildRenameLog } = require("./voiceLogBuilders");
@@ -38,6 +39,10 @@ async function handleChannelUpdate(client, oldChannel, newChannel) {
   try {
     if (!oldChannel?.guildId || oldChannel.guildId !== newChannel?.guildId) return;
     if (oldChannel.name === newChannel.name || !newChannel.isVoiceBased?.()) return;
+
+    const tempSettings = await getVoiceTempSettings(newChannel.guildId);
+    if (!isCreatedTempChannel(tempSettings, newChannel.id)) return;
+
     const settings = await getGuildSettings(newChannel.guildId);
     if (!settings?.VOICE_RENAME_LOG_ENABLED) return;
     await sendLog(client, settings.VOICE_RENAME_LOG_CHANNEL_ID, buildRenameLog(oldChannel, newChannel));

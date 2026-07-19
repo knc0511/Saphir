@@ -1,4 +1,4 @@
-const {
+﻿const {
   handleLogSetting,
   handleLogSettingComponent,
 } = require("../commands/logsettingHandler");
@@ -6,6 +6,10 @@ const {
   handleVoiceTempSetting,
   handleVoiceTempSettingComponent,
 } = require("../commands/voiceTempSettingHandler");
+const {
+  handleSystemLogSetting,
+  handleSystemLogSettingComponent,
+} = require("../commands/systemLogSettingHandler");
 const {
   isDevelopmentMode,
   logDevelopmentInteractionStart,
@@ -18,11 +22,13 @@ const { getInteractionDiagnostics } = require("./runtimeDiagnostics");
 const commandHandlers = new Map([
   ["로그설정", handleLogSetting],
   ["임시통화방설정", handleVoiceTempSetting],
+  ["시스템로그설정", handleSystemLogSetting],
 ]);
 
 const componentHandlers = [
   ["logsetting_", handleLogSettingComponent],
   ["voicetemp_", handleVoiceTempSettingComponent],
+  ["systemlogsetting_", handleSystemLogSettingComponent],
 ];
 
 async function replyUnhandledInteraction(interaction) {

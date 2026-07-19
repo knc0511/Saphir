@@ -1,4 +1,4 @@
-const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-api-types/v10");
+﻿const { ComponentType, MessageFlags, SeparatorSpacingSize } = require("discord-api-types/v10");
 const { getGuildSettings } = require("../infrastructure/storage");
 
 function buildUserLine(userId, label) {
@@ -40,20 +40,24 @@ async function resolveMessage(reaction) {
 
 function buildReactionContent(reaction, message, action) {
   const emoji = getEmojiData(reaction);
-  const reactionBlock = [
-    { type: ComponentType.TextDisplay, content: [`**${action} 반응**`, `> ${emoji.display}`].join("\n") },
-    { type: ComponentType.TextDisplay, content: buildMessageBlock(message) },
-  ];
+  const reactionText = [`**${action} 반응**`, `> ${emoji.display}`].join("\n");
+  const messageText = buildMessageBlock(message);
 
   if (emoji.url) {
-    reactionBlock[0] = {
+    return [{
       type: ComponentType.Section,
-      components: [{ type: ComponentType.TextDisplay, content: [`**${action} 반응**`, `> ${emoji.display}`].join("\n") }],
+      components: [
+        { type: ComponentType.TextDisplay, content: reactionText },
+        { type: ComponentType.TextDisplay, content: messageText },
+      ],
       accessory: { type: ComponentType.Thumbnail, media: { url: emoji.url }, description: emoji.name },
-    };
+    }];
   }
 
-  return reactionBlock;
+  return [
+    { type: ComponentType.TextDisplay, content: reactionText },
+    { type: ComponentType.TextDisplay, content: messageText },
+  ];
 }
 
 async function handleReaction(client, reaction, user, action) {

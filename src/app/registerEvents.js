@@ -1,19 +1,23 @@
-const registerVoiceLog = require("../logging/voiceLog");
+﻿const registerVoiceLog = require("../logging/voiceLog");
 const registerVoiceTempCreateLog = require("../tempvoicechannel/TempCreate");
 const registerVoiceTempDeleteLog = require("../tempvoicechannel/TempDelete");
 const registerTempEventLogger = require("../tempvoicechannel/TempEventLogger");
 const registerMessageDeleteLog = require("../logging/messageDeleteLog");
 const registerMessageEditLog = require("../logging/messageEditLog");
 const registerReactionLog = require("../reaction/reactionLog");
+const { isDevelopmentMode } = require("../console/consoleOutput");
 
 function registerEventHandlers(client) {
   registerVoiceLog(client);
   registerVoiceTempCreateLog(client);
   registerVoiceTempDeleteLog(client);
-  registerTempEventLogger(client);
   registerMessageDeleteLog(client);
   registerMessageEditLog(client);
   registerReactionLog(client);
+
+  if (isDevelopmentMode()) {
+    registerTempEventLogger(client);
+  }
 }
 
 module.exports = { registerEventHandlers };

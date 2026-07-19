@@ -1,4 +1,4 @@
-const fs = require("node:fs/promises");
+﻿const fs = require("node:fs/promises");
 const path = require("node:path");
 
 const RAILRA_ROOT_DIR = process.env.RAILRA_ROOT_DIR ?? path.join(__dirname, "..", "..");
@@ -14,6 +14,12 @@ const VALID_SELECTED_LOG_TYPES = new Set([
   "reaction",
   "temp_dump",
   "temp_voice",
+]);
+
+const VALID_SELECTED_SYSTEM_LOG_TYPES = new Set([
+  "member",
+  "role",
+  "punishment",
 ]);
 
 let writeQueue = Promise.resolve();
@@ -60,6 +66,10 @@ function normalizeSelectedLogType(value) {
   return VALID_SELECTED_LOG_TYPES.has(value) ? value : "join";
 }
 
+function normalizeSelectedSystemLogType(value) {
+  return VALID_SELECTED_SYSTEM_LOG_TYPES.has(value) ? value : "member";
+}
+
 function normalizeGuildSettings(rawSettings = {}) {
   const voiceChannelId = rawSettings.VOICE_LOG_CHANNEL_ID ?? rawSettings.LOG_CHANNEL_ID ?? null;
   const messageDeleteChannelId = rawSettings.MESSAGE_DELETE_LOG_CHANNEL_ID ?? rawSettings.LOG_CHANNEL_ID ?? null;
@@ -89,6 +99,9 @@ function normalizeGuildSettings(rawSettings = {}) {
     VOICE_RENAME_LOG_CHANNEL_ID: voiceRenameChannelId,
     REACTION_LOG_CHANNEL_ID: reactionChannelId,
     TEMP_CHANNEL_DUMP_CHANNEL_ID: rawSettings.TEMP_CHANNEL_DUMP_CHANNEL_ID ?? null,
+    SYSTEM_MEMBER_LOG_CHANNEL_ID: rawSettings.SYSTEM_MEMBER_LOG_CHANNEL_ID ?? null,
+    SYSTEM_ROLE_LOG_CHANNEL_ID: rawSettings.SYSTEM_ROLE_LOG_CHANNEL_ID ?? null,
+    SYSTEM_PUNISHMENT_LOG_CHANNEL_ID: rawSettings.SYSTEM_PUNISHMENT_LOG_CHANNEL_ID ?? null,
     VOICE_LOG_ENABLED: voiceLogEnabled,
     MESSAGE_DELETE_LOG_ENABLED: messageDeleteEnabled,
     MESSAGE_EDIT_LOG_ENABLED: messageEditEnabled,
@@ -104,9 +117,22 @@ function normalizeGuildSettings(rawSettings = {}) {
       typeof rawSettings.TEMP_CHANNEL_DUMP_ENABLED === "boolean"
         ? rawSettings.TEMP_CHANNEL_DUMP_ENABLED
         : false,
+    SYSTEM_MEMBER_LOG_ENABLED:
+      typeof rawSettings.SYSTEM_MEMBER_LOG_ENABLED === "boolean"
+        ? rawSettings.SYSTEM_MEMBER_LOG_ENABLED
+        : false,
+    SYSTEM_ROLE_LOG_ENABLED:
+      typeof rawSettings.SYSTEM_ROLE_LOG_ENABLED === "boolean"
+        ? rawSettings.SYSTEM_ROLE_LOG_ENABLED
+        : false,
+    SYSTEM_PUNISHMENT_LOG_ENABLED:
+      typeof rawSettings.SYSTEM_PUNISHMENT_LOG_ENABLED === "boolean"
+        ? rawSettings.SYSTEM_PUNISHMENT_LOG_ENABLED
+        : false,
     SELECTED_LOG_TYPE: normalizeSelectedLogType(
       rawSettings.SELECTED_LOG_TYPE === "temp_dump" ? "temp_voice" : rawSettings.SELECTED_LOG_TYPE,
     ),
+    SELECTED_SYSTEM_LOG_TYPE: normalizeSelectedSystemLogType(rawSettings.SELECTED_SYSTEM_LOG_TYPE),
   };
 }
 
@@ -167,13 +193,20 @@ async function setGuildSettings(guildId, patch) {
       VOICE_RENAME_LOG_CHANNEL_ID: null,
       REACTION_LOG_CHANNEL_ID: null,
       TEMP_CHANNEL_DUMP_CHANNEL_ID: null,
+      SYSTEM_MEMBER_LOG_CHANNEL_ID: null,
+      SYSTEM_ROLE_LOG_CHANNEL_ID: null,
+      SYSTEM_PUNISHMENT_LOG_CHANNEL_ID: null,
       VOICE_LOG_ENABLED: false,
       MESSAGE_DELETE_LOG_ENABLED: false,
       MESSAGE_EDIT_LOG_ENABLED: false,
       VOICE_RENAME_LOG_ENABLED: false,
       REACTION_LOG_ENABLED: false,
       TEMP_CHANNEL_DUMP_ENABLED: false,
+      SYSTEM_MEMBER_LOG_ENABLED: false,
+      SYSTEM_ROLE_LOG_ENABLED: false,
+      SYSTEM_PUNISHMENT_LOG_ENABLED: false,
       SELECTED_LOG_TYPE: "join",
+      SELECTED_SYSTEM_LOG_TYPE: "member",
     };
 
     data.guilds[guildId] = normalizeGuildSettings({
@@ -190,15 +223,22 @@ async function setSelectedLogType(guildId, selectedLogType) {
   return setGuildSettings(guildId, { SELECTED_LOG_TYPE: selectedLogType });
 }
 
+async function setSelectedSystemLogType(guildId, selectedLogType) {
+  return setGuildSettings(guildId, { SELECTED_SYSTEM_LOG_TYPE: selectedLogType });
+}
+
 module.exports = {
   initializeStorage,
   reloadStorage,
   getGuildSettings,
   setGuildSettings,
   setSelectedLogType,
+  setSelectedSystemLogType,
   normalizeGuildSettings,
   normalizeSelectedLogType,
+  normalizeSelectedSystemLogType,
   __test__: {
     atomicWriteFile,
   },
 };
+

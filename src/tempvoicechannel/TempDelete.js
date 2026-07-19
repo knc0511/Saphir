@@ -12,6 +12,8 @@ const { dumpTempChannel, dumpPath } = require("./TempDumpService");
 const { isAutomationVoiceState } = require("../utils/eventGuards");
 const { withRetry } = require("../utils/retryOperation");
 
+const TEMP_DELETE_DELAY_MS = 5_000;
+
 function isMissingChannelError(error) {
   return error?.code === 10003 || error?.rawError?.code === 10003;
 }
@@ -22,6 +24,10 @@ function isVoiceLeave(oldState, newState) {
 
 function isVoiceMove(oldState, newState) {
   return Boolean(oldState.channelId) && Boolean(newState.channelId) && oldState.channelId !== newState.channelId;
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 module.exports = function registerVoiceTempDelete(client) {
@@ -44,6 +50,9 @@ module.exports = function registerVoiceTempDelete(client) {
 
           const channel = oldState.guild.channels.cache.get(oldState.channelId) ?? oldState.channel;
           if (!channel || channel.members?.size > 0) return;
+
+          await delay(TEMP_DELETE_DELAY_MS);
+
           const deletedAt = Math.floor(Date.now() / 1000);
 
           try {
@@ -65,6 +74,15 @@ module.exports = function registerVoiceTempDelete(client) {
                 { ViewChannel: false, Connect: false },
                 { reason: "임시 통화방 비공개화" },
               ));
+
+              if (currentTempMeta.ownerId) {
+                await withRetry(() => currentChannel.permissionOverwrites.edit(
+                  currentTempMeta.ownerId,
+                  { ViewChannel: false, Connect: false },
+                  { reason: "임시 통화방 소유자 접근 비활성화" },
+                )).catch(() => {});
+              }
+
               await setTempChannelDisabled(oldState.guild.id, oldState.channelId, true);
             }
 
@@ -124,3 +142,4 @@ module.exports = function registerVoiceTempDelete(client) {
     }
   });
 };
+
