@@ -76,7 +76,7 @@ function buildMemberJoinEmbed(member, usedInvite) {
   const createdAt = formatDate(member.user.createdTimestamp);
   const inviteCode = usedInvite?.code ? `\`${usedInvite.code}\`` : "알 수 없음";
   const inviter = usedInvite?.inviterId
-    ? `<@${usedInvite.inviterId}> (${usedInvite.inviterId})`
+    ? `<@${usedInvite.inviterId}>`
     : usedInvite?.inviterTag
       ? usedInvite.inviterTag
       : "알 수 없음";
@@ -134,5 +134,6 @@ function registerSystemMemberLog(client) {
 }
 
 module.exports = registerSystemMemberLog;
+
 
 
