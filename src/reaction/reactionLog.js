@@ -85,6 +85,7 @@ async function handleReaction(client, reaction, user, action) {
         components: [
           { type: ComponentType.TextDisplay, content: `## 반응이 ${action === "추가된" ? "추가" : "제거"}되었어요` },
           { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
+          { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
           { type: ComponentType.TextDisplay, content: buildUserLine(user.id, getReactionActorLabel(action)) },
           ...buildReactionContent(reaction, message, action),
           { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
