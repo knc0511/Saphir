@@ -12,6 +12,18 @@ function formatDate(timestamp) {
   }).format(new Date(timestamp));
 }
 
+function formatDateTime(timestamp) {
+  return new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+  }).format(new Date(timestamp));
+}
+
 function getInviteKey(invite) {
   return invite.code;
 }
@@ -74,6 +86,7 @@ function buildMemberJoinEmbed(member, usedInvite) {
   const userName = member.user.globalName || member.user.username;
   const userId = member.user.id;
   const createdAt = formatDate(member.user.createdTimestamp);
+  const joinedAt = Date.now();
   const inviteCode = usedInvite?.code ? `\`${usedInvite.code}\`` : "알 수 없음";
   const inviter = usedInvite?.inviterId
     ? `<@${usedInvite.inviterId}>`
@@ -84,6 +97,7 @@ function buildMemberJoinEmbed(member, usedInvite) {
   return new EmbedBuilder()
     .setColor(0x5dade2)
     .setDescription(`## ${userName}님의 입장 로그`)
+    .setThumbnail(member.displayAvatarURL())
     .addFields(
       { name: "유저명", value: userName, inline: true },
       { name: "|  유저 ID", value: `| ${userId}`, inline: true },
@@ -91,7 +105,7 @@ function buildMemberJoinEmbed(member, usedInvite) {
       { name: "사용된 초대코드", value: inviteCode, inline: true },
       { name: "|  초대코드 생성자", value: `| ${inviter}`, inline: true },
     )
-    .setTimestamp();
+    .setFooter({ text: `입장 시각 - ${formatDateTime(joinedAt)}` });
 }
 
 async function handleGuildMemberAdd(client, member) {
@@ -134,6 +148,14 @@ function registerSystemMemberLog(client) {
 }
 
 module.exports = registerSystemMemberLog;
+
+
+
+
+
+
+
+
 
 
 

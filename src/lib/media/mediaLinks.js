@@ -14,7 +14,7 @@ function formatCustomEmojiLinks(content) {
   const links = emojis.map((emoji) => {
     const url = buildCustomEmojiUrl(emoji);
     const stateLabel = emoji.animated ? "동적" : "정적";
-    return `:${emoji.name}: -> [${emoji.name} - ${stateLabel}](${url})`;
+    return `:${emoji.name}: -> [${emoji.name} - ${stateLabel}](<${url}>)`;
   });
 
   return formatLinkedListSection("커스텀 이모지", links);
