@@ -240,7 +240,7 @@ async function uploadDump(
   const finalName = dumpMeta.finalName ?? "알 수 없음";
 
   await sendLog({
-    allowedMentions: ownerId ? { users: [ownerId] } : { parse: [] },
+    allowedMentions: { parse: [] },
     flags: 32768,
     components: [{
       type: 17,
@@ -403,5 +403,6 @@ module.exports = {
     uploadDump,
   },
 };
+
 
 
