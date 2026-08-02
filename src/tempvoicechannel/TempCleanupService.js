@@ -14,7 +14,7 @@ function isMissingChannelError(error) {
 }
 
 function buildInitialTempChannelName(meta) {
-  return meta?.number ? `${meta.number} 임시 통화방` : "대칭 없음";
+  return meta?.number ? `${meta.number}호실 통화방` : "이름 없음";
 }
 
 function buildDumpDependencies(dependencies) {

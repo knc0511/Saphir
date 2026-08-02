@@ -26,7 +26,7 @@ function formatAttachmentLinks(message) {
 
   const links = attachments.map((attachment) => {
     const label = attachment.name ?? "이름 없음";
-    return attachment.url ? `[${label}](${attachment.url})` : label;
+    return attachment.url ? `[${label}](<${attachment.url}>)` : label;
   });
 
   return formatLinkedListSection("첨부 파일", links);
@@ -38,7 +38,7 @@ async function formatStickerLinks(message, guild) {
 
   const links = stickers.map((sticker) => {
     const label = sticker.name ?? "이름 없음";
-    return sticker.url ? `[${label}](${sticker.url})` : label;
+    return sticker.url ? `[${label}](<${sticker.url}>)` : label;
   });
 
   return formatLinkedListSection("스티커", links);

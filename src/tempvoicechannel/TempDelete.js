@@ -91,7 +91,7 @@ module.exports = function registerVoiceTempDelete(client) {
             if (!isTempDumpCompletedChannel(latestSettings, oldState.channelId)) {
               dumpPathResult = await dumpTempChannel(client, oldState.guild.id, oldState.channelId, {
                 deletedAt,
-                initialName: currentTempMeta.number ? `${currentTempMeta.number} 임시 통화방` : "이름 없음",
+                initialName: currentTempMeta.number ? `${currentTempMeta.number}호실 통화방` : "이름 없음",
                 finalName: currentChannel.name ?? "이름 없음",
                 ownerId: currentTempMeta.ownerId ?? null,
               });
