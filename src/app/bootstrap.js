@@ -2,7 +2,7 @@ const { Events, MessageFlags } = require("discord.js");
 const { registerEventHandlers } = require("./registerEvents");
 const { registerSlashCommands } = require("./commandRegistry");
 const { createInteractionRouter } = require("./interactionRouter");
-const { applyIdlePresence, createRailRaClient } = require("./createClient");
+const { applyIdlePresence, createSaphirClient } = require("./createClient");
 const {
   isDevelopmentMode,
   logDevelopmentBoot,
@@ -13,20 +13,18 @@ const {
   renderDashboard,
 } = require("../console/consoleOutput");
 const { version } = require("../../package.json");
-const { cleanupMissingTempChannels, initializeVoiceTempSettings } = require("../commands/voiceTempSettingHandler");
 const { initializeStorage } = require("../infrastructure/storage");
-const { reprocessPendingTempCleanups, startTempOrphanChannelMonitor } = require("../tempvoicechannel/TempCleanupService");
 const { startDiscordRestWarmup } = require("./restConnection");
 
-async function startRailRa() {
+async function startSaphir() {
   const bootStartedAt = Date.now();
   if (isDevelopmentMode()) {
     logDevelopmentInfo(`bootstrap start t=${bootStartedAt}`);
   }
 
-  await Promise.all([initializeStorage(), initializeVoiceTempSettings()]);
+  await initializeStorage();
 
-  const client = createRailRaClient();
+  const client = createSaphirClient();
   if (isDevelopmentMode()) {
     logDevelopmentInfo(`client created +${Date.now() - bootStartedAt}ms`);
   }
@@ -45,34 +43,9 @@ async function startRailRa() {
         if (isDevelopmentMode()) console.warn(...args);
       },
     });
-    startTempOrphanChannelMonitor(readyClient, {
-      logger: (...args) => {
-        if (isDevelopmentMode()) logDevelopmentInfo(args.map((arg) => String(arg?.message ?? arg)).join(" "));
-      },
-    });
     const activity = readyClient.presence?.activities?.[0] || null;
 
     try {
-      try {
-        const pendingCleanup = await reprocessPendingTempCleanups(readyClient);
-        if (isDevelopmentMode()) {
-          logDevelopmentInfo(
-            `temp cleanup reprocess checked=${pendingCleanup.checked} removed=${pendingCleanup.removed} retained=${pendingCleanup.retained} retried=${pendingCleanup.retried}`,
-          );
-        }
-      } catch (error) {
-        console.error("임시 통화방 재처리 실패:", error);
-      }
-
-      try {
-        const cleanup = await cleanupMissingTempChannels(readyClient);
-        if (isDevelopmentMode()) {
-          logDevelopmentInfo(`temp channel cleanup checked=${cleanup.checked} removed=${cleanup.removed} retained=${cleanup.retained}`);
-        }
-      } catch (error) {
-        console.error("임시 통화방 상태 정리 실패:", error);
-      }
-
       if (isDevelopmentMode()) {
         logDevelopmentBoot(`client ready user=${readyClient.user.tag} guilds=${readyClient.guilds.cache.size}`);
         logDevelopmentInfo(`presence status=${readyClient.presence?.status || "idle"}`);
@@ -138,4 +111,4 @@ async function startRailRa() {
   }
 }
 
-module.exports = { startRailRa };
+module.exports = { startSaphir };

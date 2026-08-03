@@ -1,15 +1,13 @@
-﻿const fs = require("node:fs/promises");
+const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { commandData: logSettingCommandData } = require("../commands/logsettingCommand");
-const { commandData: voiceTempCommandData } = require("../commands/voiceTempSettingCommand");
-const { commandData: systemLogSettingCommandData } = require("../commands/systemLogSettingCommand");
 
-const RAILRA_ROOT_DIR = process.env.RAILRA_ROOT_DIR ?? path.join(__dirname, "..", "..");
-const DATA_DIR = path.join(RAILRA_ROOT_DIR, "data", "cache");
+const SAPHIR_ROOT_DIR = process.env.SAPHIR_ROOT_DIR ?? path.join(__dirname, "..", "..");
+const DATA_DIR = path.join(SAPHIR_ROOT_DIR, "data", "cache");
 const SNAPSHOT_FILE = path.join(DATA_DIR, "slash-command-snapshot.json");
-
-const commandData = [logSettingCommandData, voiceTempCommandData, systemLogSettingCommandData];
+const { commandData: ticketCommandData } = require("../commands/ticketCommand");
+const { commandData: ticketPanelCommandData } = require("../commands/ticketPanelCommand");
+const commandData = [ticketCommandData, ticketPanelCommandData];
 
 function getCommandPayload() {
   return commandData.map((command) => command.toJSON());

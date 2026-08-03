@@ -3,7 +3,7 @@ const { createDiscordRestAgent } = require("./restConnection");
 
 const DISCORD_REST_TIMEOUT_MS = 120_000;
 
-function createRailRaClient() {
+function createSaphirClient() {
   return new Client({
     intents: [
       GatewayIntentBits.Guilds,
@@ -36,6 +36,6 @@ function applyIdlePresence(client) {
 
 module.exports = {
   DISCORD_REST_TIMEOUT_MS,
-  createRailRaClient,
+  createSaphirClient,
   applyIdlePresence,
 };

@@ -1,34 +1,73 @@
-﻿const {
-  handleLogSetting,
-  handleLogSettingComponent,
-} = require("../commands/logsettingHandler");
-const {
-  handleVoiceTempSetting,
-  handleVoiceTempSettingComponent,
-} = require("../commands/voiceTempSettingHandler");
-const {
-  handleSystemLogSetting,
-  handleSystemLogSettingComponent,
-} = require("../commands/systemLogSettingHandler");
+const { MessageFlags } = require("discord-api-types/v10");
 const {
   isDevelopmentMode,
   logDevelopmentInteractionStart,
   logDevelopmentInteractionFinish,
   logDevelopmentInteractionError,
 } = require("../console/consoleOutput");
-const { MessageFlags } = require("discord-api-types/v10");
 const { getInteractionDiagnostics } = require("./runtimeDiagnostics");
+const {
+  handleTicketPanel,
+  handleTicketStage2,
+  handleTicketStage2Category,
+  handleTicketStage2Confirm,
+  handleTicketStage2NameModal,
+  handleTicketStage3,
+  handleTicketStage4,
+  handleTicketStage5,
+  handleTicketRoleMode,
+  handleTicketStage5Confirm,
+  handleTicketStage5Page,
+  handleTicketCreate,
+  handleTicketOpen,
+  handleTicketClose,
+  handleTicketPanelSettings,
+  handleTicketPanelEditSelect,
+  handleTicketPanelEditorAction,
+  handleTicketChoiceManagerSelect,
+  handleTicketPanelRole,
+  handleTicketPanelRolePage,
+  handleTicketPanelRoleSync,
+  handleTicketPanelRoleConfirm,
+  handleTicketChoiceAddModal,
+  handleTicketChoiceEditModal,
+  handleTicketPanelTextModal,
+  handleTicketChoiceSelect,
+} = require("../ticket/ticketCommands");
 
 const commandHandlers = new Map([
-  ["로그설정", handleLogSetting],
-  ["임시통화방설정", handleVoiceTempSetting],
-  ["시스템로그설정", handleSystemLogSetting],
+  ["티켓활성화", handleTicketPanel],
+  ["티켓패널설정", handleTicketPanelSettings],
 ]);
 
 const componentHandlers = [
-  ["logsetting_", handleLogSettingComponent],
-  ["voicetemp_", handleVoiceTempSettingComponent],
-  ["systemlogsetting_", handleSystemLogSettingComponent],
+  ["ticket_stage2_select:", handleTicketStage2],
+  ["ticket_stage2_category:", handleTicketStage2Category],
+  ["ticket_stage2_confirm:", handleTicketStage2Confirm],
+  ["ticket_stage3_category:", handleTicketStage3],
+  ["ticket_stage4_channel:", handleTicketStage4],
+  ["ticket_stage5_role:", handleTicketStage5],
+  ["ticket_stage5_admin", handleTicketRoleMode],
+  ["ticket_stage5_use", handleTicketRoleMode],
+  ["ticket_stage5_confirm", handleTicketStage5Confirm],
+  ["ticket_stage5_page:", handleTicketStage5Page],
+  ["ticket_create", handleTicketCreate],
+  ["ticket_open:", handleTicketOpen],
+  ["ticket_choice_select", handleTicketChoiceSelect],
+  ["ticket_close:", handleTicketClose],
+  ["ticket_panel_edit_select", handleTicketPanelEditSelect],
+  ["ticket_panel_edit_back", handleTicketPanelSettings],
+  ["ticket_panel_choice_delete:", handleTicketPanelEditorAction],
+  ["ticket_panel_choice_add:", handleTicketPanelEditorAction],
+  ["ticket_panel_choice_edit:", handleTicketPanelEditorAction],
+  ["ticket_panel_text:", handleTicketPanelEditorAction],
+  ["ticket_panel_choices_select:", handleTicketChoiceManagerSelect],
+  ["ticket_panel_roles:", handleTicketPanelEditorAction],
+  ["ticket_panel_use_roles:", handleTicketPanelEditorAction],
+  ["ticket_panel_role:", handleTicketPanelRole],
+  ["ticket_panel_role_page:", handleTicketPanelRolePage],
+  ["ticket_panel_role_sync:", handleTicketPanelRoleSync],
+  ["ticket_panel_role_done:", handleTicketPanelRoleConfirm],
 ];
 
 async function replyUnhandledInteraction(interaction) {
@@ -51,9 +90,9 @@ function isUnknownInteractionError(error) {
 async function acknowledgeInteraction(interaction) {
   if (interaction.replied || interaction.deferred) return true;
 
-  const acknowledgementStartedAt = Date.now();
+  const startedAt = Date.now();
   const receivedAge = Number.isFinite(interaction.createdTimestamp)
-    ? acknowledgementStartedAt - interaction.createdTimestamp
+    ? startedAt - interaction.createdTimestamp
     : null;
 
   try {
@@ -66,7 +105,7 @@ async function acknowledgeInteraction(interaction) {
   } catch (error) {
     if (!isUnknownInteractionError(error)) throw error;
 
-    const requestDuration = Date.now() - acknowledgementStartedAt;
+    const requestDuration = Date.now() - startedAt;
     const receivedAgeText = receivedAge == null ? "unknown" : `${receivedAge}ms`;
     const diagnostics = getInteractionDiagnostics(interaction);
     const gatewayPing = diagnostics.gatewayPing == null ? "unknown" : `${diagnostics.gatewayPing}ms`;
@@ -82,6 +121,7 @@ async function acknowledgeInteraction(interaction) {
 function createInteractionRouter() {
   return async function routeInteraction(interaction) {
     const devMode = isDevelopmentMode();
+    const modalOpeningButtonPrefixes = ["ticket_stage2_confirm:", "ticket_panel_choice_add:", "ticket_panel_choice_edit:", "ticket_panel_text:"];
 
     try {
       if (interaction.isChatInputCommand()) {
@@ -99,12 +139,46 @@ function createInteractionRouter() {
         return result;
       }
 
-      if (interaction.isStringSelectMenu() || interaction.isButton()) {
-        const handlerEntry = componentHandlers.find(([prefix]) => interaction.customId.startsWith(prefix));
+      if (interaction.isModalSubmit()) {
+        const handlerEntry = [
+          ["ticket_stage2_name_modal:", handleTicketStage2NameModal],
+          ["ticket_choice_add_modal:", handleTicketChoiceAddModal],
+          ["ticket_choice_edit_modal:", handleTicketChoiceEditModal],
+          ["ticket_panel_text_modal:", handleTicketPanelTextModal],
+        ].find(([prefix]) => interaction.customId.startsWith(prefix));
+
+        if (!handlerEntry) {
+          await replyUnhandledInteraction(interaction);
+          if (devMode) logDevelopmentInteractionFinish(interaction, "unhandled-modal");
+          return;
+        }
+
+        if (!(await acknowledgeInteraction(interaction))) return;
+        if (devMode) logDevelopmentInteractionStart(interaction);
+        const result = await handlerEntry[1](interaction);
+        if (devMode) logDevelopmentInteractionFinish(interaction, `modal:${handlerEntry[0]}`);
+        return result;
+      }
+
+      if (interaction.isStringSelectMenu() || interaction.isChannelSelectMenu() || interaction.isButton()) {
+        const handlerEntry = componentHandlers.find(([prefix]) =>
+          prefix.endsWith(":") ? interaction.customId.startsWith(prefix) : interaction.customId === prefix,
+        );
+
         if (!handlerEntry) {
           await replyUnhandledInteraction(interaction);
           if (devMode) logDevelopmentInteractionFinish(interaction, "unhandled-component");
           return;
+        }
+
+        const shouldSkipAcknowledge =
+          interaction.isButton() && modalOpeningButtonPrefixes.some((prefix) => interaction.customId.startsWith(prefix));
+
+        if (shouldSkipAcknowledge) {
+          if (devMode) logDevelopmentInteractionStart(interaction);
+          const result = await handlerEntry[1](interaction);
+          if (devMode) logDevelopmentInteractionFinish(interaction, `component:${handlerEntry[0]}`);
+          return result;
         }
 
         if (!(await acknowledgeInteraction(interaction))) return;

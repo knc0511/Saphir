@@ -1,8 +1,8 @@
 ﻿const fs = require("node:fs/promises");
 const path = require("node:path");
 
-const RAILRA_ROOT_DIR = process.env.RAILRA_ROOT_DIR ?? path.join(__dirname, "..", "..");
-const DATA_DIR = path.join(RAILRA_ROOT_DIR, "data", "settings");
+const SAPHIR_ROOT_DIR = process.env.SAPHIR_ROOT_DIR ?? path.join(__dirname, "..", "..");
+const DATA_DIR = path.join(SAPHIR_ROOT_DIR, "data", "settings");
 const DATA_FILE = path.join(DATA_DIR, "logsettings.json");
 
 const VALID_SELECTED_LOG_TYPES = new Set([

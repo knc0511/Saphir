@@ -164,14 +164,14 @@ function renderDashboard({
 }) {
   const commandNames = Array.isArray(commands) ? commands : commands?.names ?? [];
   const width = getTerminalWidth();
-  const shouldClearConsole = process.env.RAILRA_CLEAR_CONSOLE === "1";
+  const shouldClearConsole = process.env.SAPHIR_CLEAR_CONSOLE === "1";
   const panelWidth = width;
 
   if (shouldClearConsole) {
     console.clear();
   }
 
-  const header = ["RAILRA CONSOLE", "Discord Bot Runtime"].join("\n");
+  const header = ["SAPHIR CONSOLE", "Discord Bot Runtime"].join("\n");
 
   if (boxen) {
     console.log(

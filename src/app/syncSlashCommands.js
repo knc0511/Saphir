@@ -1,8 +1,8 @@
-process.env.RAILRA_ROOT_DIR = process.env.RAILRA_ROOT_DIR ?? require("node:path").join(__dirname, "..", "..");
+process.env.SAPHIR_ROOT_DIR = process.env.SAPHIR_ROOT_DIR ?? require("node:path").join(__dirname, "..", "..");
 
 require("dotenv").config({ quiet: true });
 
-const { createRailRaClient } = require("./createClient");
+const { createSaphirClient } = require("./createClient");
 const { syncSlashCommands } = require("./commandRegistry");
 
 async function main() {
@@ -10,7 +10,7 @@ async function main() {
     throw new Error(".env 파일에 TOKEN을 설정하세요.");
   }
 
-  const client = createRailRaClient();
+  const client = createSaphirClient();
   client.once("ready", async () => {
     try {
       const result = await syncSlashCommands(client, { force: true, autoSync: true });
