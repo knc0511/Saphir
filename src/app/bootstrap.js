@@ -15,6 +15,7 @@ const {
 const { version } = require("../../package.json");
 const { initializeStorage } = require("../infrastructure/storage");
 const { startDiscordRestWarmup } = require("./restConnection");
+const { removeTicketMessageData } = require("../ticket/repositories/ticketStore");
 
 async function startSaphir() {
   const bootStartedAt = Date.now();
@@ -35,6 +36,15 @@ async function startSaphir() {
   }
 
   const routeInteraction = createInteractionRouter();
+
+  client.on(Events.MessageDelete, async (message) => {
+    if (!message.guildId || !message.id) return;
+    try {
+      await removeTicketMessageData(message.guildId, message.id);
+    } catch (error) {
+      logDevelopmentError(`ticket message cleanup failed message=${message.id}`, error);
+    }
+  });
 
   client.once(Events.ClientReady, async (readyClient) => {
     applyIdlePresence(readyClient);

@@ -10,6 +10,12 @@ function getTicketTypeMeta(ticketType) {
   return TICKET_TYPES[normalizeTicketType(ticketType)];
 }
 
+function addImageSize(url, size = 28) {
+  const value = String(url ?? "").trim();
+  if (!/^https?:\/\//i.test(value)) return value;
+  return `${value}${value.includes("?") ? "&" : "?"}size=${size}`;
+}
+
 function trimOptionsToLimit(options, selectedId, limit = 25) {
   if (!selectedId || options.length <= limit) return options.slice(0, limit);
   const selectedOption = options.find((option) => option.value === selectedId);
@@ -75,6 +81,12 @@ function getRoleButtonsPage(guild, page = 0, selectedRoleIds = []) {
   }
 
   rows.push({
+    type: ComponentType.Separator,
+    divider: true,
+    spacing: SeparatorSpacingSize.Small,
+  });
+
+  rows.push({
     type: ComponentType.ActionRow,
     components: [
       new ButtonBuilder().setCustomId(TICKET_STAGE_IDS.rolePage("prev", currentPage)).setLabel("이전").setStyle(ButtonStyle.Primary).setDisabled(currentPage <= 0).toJSON(),
@@ -97,9 +109,12 @@ function getRoleButtonsPage(guild, page = 0, selectedRoleIds = []) {
 
 function buildTicketPanelRoleManager(guild, messageId, selectedRoleIds = [], rolePage = 0, roleKind = "admin") {
   const { rows, currentPage } = getRoleButtonsPage(guild, rolePage, selectedRoleIds);
+  const selectedRoleNames = selectedRoleIds.length
+    ? selectedRoleIds.map((roleId) => guild?.roles?.cache?.get(roleId)?.name ?? roleId).join(", ")
+    : "없음";
   const mappedRows = rows.map((row) => ({
     ...row,
-    components: row.components.map((component) => {
+    ...(row.components ? { components: row.components.map((component) => {
       const id = component.custom_id;
       if (id?.startsWith("ticket_stage5_role:")) {
         const [, roleId] = id.split(":");
@@ -117,7 +132,7 @@ function buildTicketPanelRoleManager(guild, messageId, selectedRoleIds = [], rol
         };
       }
       return component;
-    }),
+    }) } : {}),
   }));
   mappedRows.push({
     type: ComponentType.ActionRow,
@@ -128,7 +143,10 @@ function buildTicketPanelRoleManager(guild, messageId, selectedRoleIds = [], rol
   return {
     flags: MessageFlags.IsComponentsV2,
     components: [{ type: ComponentType.Container, accentColor: 0x5865f2, components: [
-      { type: ComponentType.TextDisplay, content: "## 역할 권한 설정" },
+      { type: ComponentType.TextDisplay, content: roleKind === "use" ? "## 사용 역할 수정" : "## 관리 역할 수정" },
+      { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
+      { type: ComponentType.TextDisplay, content: `지정 현황: ${selectedRoleNames}` },
+      { type: ComponentType.TextDisplay, content: "역할 버튼을 눌러 권한을 추가하거나 제거할 수 있습니다." },
       ...mappedRows,
     ] }],
   };
@@ -338,6 +356,8 @@ function buildTicketPanel(
                 type: ComponentType.TextDisplay,
                 content: roleMode === "use" ? "## 사용 역할 지정" : roleMode === "admin" ? "## 관리 역할 지정" : "## 역할 권한 설정",
               },
+              { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
+              ...(roleMode ? [{ type: ComponentType.TextDisplay, content: "역할 버튼을 눌러 지정하거나 해제하세요." }] : []),
               ...(roleMode ? [{
                 type: ComponentType.TextDisplay,
                 content: `지정 현황: ${roleIds.length ? roleIds.map((roleId) => guild?.roles?.cache?.get(roleId)?.name ?? roleId).join(", ") : "없음"}`,
@@ -350,13 +370,13 @@ function buildTicketPanel(
   };
 }
 
-function buildTicketCreationPanelBase(channelName, choices = [], imageUrl = null, title = null, description = null) {
-  const imageComponents = /^https?:\/\//i.test(String(imageUrl ?? ""))
+function buildTicketCreationPanelBase(channelName, choices = [], imageUrl = null, title = null, description = null, footer = null, thumbnailUrl = null, titleIcon = "", footerIconUrl = "") {
+  const panelImageUrl = imageUrl;
+  const imageComponents = /^https?:\/\//i.test(String(panelImageUrl ?? ""))
     ? [
-        { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
         {
           type: 12,
-          items: [{ media: { url: String(imageUrl) } }],
+          items: [{ media: { url: String(panelImageUrl) } }],
         },
         { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
       ]
@@ -398,13 +418,19 @@ function buildTicketCreationPanelBase(channelName, choices = [], imageUrl = null
               .toJSON(),
           ],
         },
+        ...(footer ? [
+          { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
+          footerIconUrl
+            ? { type: ComponentType.Section, components: [{ type: ComponentType.TextDisplay, content: footer }], accessory: { type: 11, media: { url: footerIconUrl } } }
+            : { type: ComponentType.TextDisplay, content: footer },
+        ] : []),
       ],
     }],
   };
 }
 
-function buildTicketCreationPanel(channelName, choices = [], imageUrl = null, title = null, description = null) {
-  const panel = buildTicketCreationPanelBase(channelName, choices, imageUrl, title, description);
+function buildTicketCreationPanel(channelName, choices = [], imageUrl = null, title = null, description = null, footer = null, thumbnailUrl = null, titleIcon = "", footerIconUrl = "") {
+  const panel = buildTicketCreationPanelBase(channelName, choices, imageUrl, title, description, footer, thumbnailUrl, titleIcon, footerIconUrl);
   const container = panel.components?.[0];
   if (container?.components) {
     container.components = container.components.filter((component) =>
@@ -466,7 +492,11 @@ function buildTicketChoiceManager(messageId, choices = [], selectedId = null) {
   options.push({ label: "새 선택지 추가", value: "__add__", description: "새 선택지를 등록합니다." });
 
   const components = [
-    { type: ComponentType.TextDisplay, content: "## 〈티켓 패널 설정 | TICKET PANEL SETUP〉" },
+    {
+      type: ComponentType.Section,
+      components: [{ type: ComponentType.TextDisplay, content: "## 〈티켓 패널 설정 | TICKET PANEL SETUP〉" }],
+      accessory: new ButtonBuilder().setCustomId("ticket_panel_edit_back").setLabel("뒤로가기").setStyle(ButtonStyle.Secondary).toJSON(),
+    },
     { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
     { type: ComponentType.TextDisplay, content: "티켓 생성 메시지의 제목, 역할 권한, 문의 선택지를 설정합니다." },
     { type: ComponentType.Separator, divider: true, spacing: SeparatorSpacingSize.Small },
@@ -474,14 +504,13 @@ function buildTicketChoiceManager(messageId, choices = [], selectedId = null) {
       type: ComponentType.ActionRow,
       components: [
         new ButtonBuilder().setCustomId(`ticket_panel_text:${messageId}`).setLabel("티켓 패널 제목/설명 바꾸기").setStyle(ButtonStyle.Primary).toJSON(),
-        new ButtonBuilder().setCustomId("ticket_panel_edit_back").setLabel("뒤로가기").setStyle(ButtonStyle.Secondary).toJSON(),
       ],
     },
     { type: ComponentType.TextDisplay, content: "역할 권한 설정" },
     {
       type: ComponentType.ActionRow,
       components: [
-        new ButtonBuilder().setCustomId(`ticket_panel_roles:${messageId}`).setLabel("역할 권한 수정").setStyle(ButtonStyle.Primary).toJSON(),
+        new ButtonBuilder().setCustomId(`ticket_panel_roles:${messageId}`).setLabel("관리 역할 수정").setStyle(ButtonStyle.Primary).toJSON(),
         new ButtonBuilder().setCustomId(`ticket_panel_use_roles:${messageId}`).setLabel("사용 역할 수정").setStyle(ButtonStyle.Primary).toJSON(),
       ],
     },
@@ -511,6 +540,15 @@ function buildTicketChoiceManager(messageId, choices = [], selectedId = null) {
       ],
     });
   }
+
+  components.push({
+    type: ComponentType.Separator,
+    divider: true,
+    spacing: SeparatorSpacingSize.Small,
+  }, {
+    type: ComponentType.ActionRow,
+    components: [new ButtonBuilder().setCustomId(`ticket_panel_internal:${messageId}`).setLabel("티켓 내부 메시지 설정").setStyle(ButtonStyle.Secondary).toJSON()],
+  });
 
   return {
     flags: MessageFlags.IsComponentsV2,

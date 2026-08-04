@@ -21,6 +21,7 @@ const {
   handleTicketCreate,
   handleTicketOpen,
   handleTicketClose,
+  handleTicketReopen,
   handleTicketPanelSettings,
   handleTicketPanelEditSelect,
   handleTicketPanelEditorAction,
@@ -32,6 +33,8 @@ const {
   handleTicketChoiceAddModal,
   handleTicketChoiceEditModal,
   handleTicketPanelTextModal,
+  handleTicketPanelInternalModal,
+  handleTicketPanelDecorateModal,
   handleTicketChoiceSelect,
 } = require("../ticket/ticketCommands");
 
@@ -55,12 +58,16 @@ const componentHandlers = [
   ["ticket_open:", handleTicketOpen],
   ["ticket_choice_select", handleTicketChoiceSelect],
   ["ticket_close:", handleTicketClose],
+  ["ticket_reopen:", handleTicketReopen],
   ["ticket_panel_edit_select", handleTicketPanelEditSelect],
   ["ticket_panel_edit_back", handleTicketPanelSettings],
   ["ticket_panel_choice_delete:", handleTicketPanelEditorAction],
   ["ticket_panel_choice_add:", handleTicketPanelEditorAction],
   ["ticket_panel_choice_edit:", handleTicketPanelEditorAction],
   ["ticket_panel_text:", handleTicketPanelEditorAction],
+  ["ticket_panel_internal:", handleTicketPanelEditorAction],
+  ["ticket_panel_internal_edit:", handleTicketPanelEditorAction],
+  ["ticket_panel_internal_back:", handleTicketPanelEditorAction],
   ["ticket_panel_choices_select:", handleTicketChoiceManagerSelect],
   ["ticket_panel_roles:", handleTicketPanelEditorAction],
   ["ticket_panel_use_roles:", handleTicketPanelEditorAction],
@@ -121,7 +128,7 @@ async function acknowledgeInteraction(interaction) {
 function createInteractionRouter() {
   return async function routeInteraction(interaction) {
     const devMode = isDevelopmentMode();
-    const modalOpeningButtonPrefixes = ["ticket_stage2_confirm:", "ticket_panel_choice_add:", "ticket_panel_choice_edit:", "ticket_panel_text:"];
+    const modalOpeningButtonPrefixes = ["ticket_stage2_confirm:", "ticket_panel_choice_add:", "ticket_panel_choice_edit:", "ticket_panel_text:", "ticket_panel_internal:", "ticket_panel_internal_edit:"];
 
     try {
       if (interaction.isChatInputCommand()) {
@@ -145,6 +152,7 @@ function createInteractionRouter() {
           ["ticket_choice_add_modal:", handleTicketChoiceAddModal],
           ["ticket_choice_edit_modal:", handleTicketChoiceEditModal],
           ["ticket_panel_text_modal:", handleTicketPanelTextModal],
+          ["ticket_panel_internal_modal:", handleTicketPanelInternalModal],
         ].find(([prefix]) => interaction.customId.startsWith(prefix));
 
         if (!handlerEntry) {

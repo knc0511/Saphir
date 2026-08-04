@@ -1,8 +1,9 @@
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, PermissionsBitField } = require("discord.js");
-const { getGuildTicketConfig, setGuildTicketConfig, getTicketMessageAdminRoleIds, setTicketMessageAdminRoleIds, getTicketPanelText, setTicketMessageChoices } = require("../repositories/ticketStore");
-const { getPendingRoleIds } = require("./ticketRoleState");
+const { getGuildTicketConfig, setGuildTicketConfig, getTicketMessageAdminRoleIds, setTicketMessageAdminRoleIds, getTicketMessageUseRoleIds, setTicketMessageUseRoleIds, getTicketPanelText, setTicketMessageChoices } = require("../repositories/ticketStore");
+const { getPendingRoleIds, getPendingUseRoleIds } = require("./ticketRoleState");
 const { buildTicketCreationPanel, buildTicketPanel, getTicketTypeMeta } = require("../presenters/ticketView");
 const { ChannelType: DiscordChannelType } = require("discord.js");
+const { MessageFlags } = require("discord-api-types/v10");
 
 const TICKET_ROLE_PERMISSIONS = [
   PermissionsBitField.Flags.ViewChannel,
@@ -67,7 +68,7 @@ async function openTicket(interaction, ticketType = "admin", sourceMessageId = i
   }
 
   const meta = getTicketTypeMeta(ticketType);
-  const existing = guild.channels.cache.find((channel) => channel?.topic === `ticket:${meta.value}:${interaction.user.id}`);
+  const existing = guild.channels.cache.find((channel) => channel?.topic?.startsWith(`ticket:${meta.value}:${interaction.user.id}:`));
   if (existing) {
     await respondToInteraction(interaction, { content: `이미 열려 있는 ${meta.label}이 있습니다: ${existing}`, ephemeral: true });
     return;
@@ -84,12 +85,33 @@ async function openTicket(interaction, ticketType = "admin", sourceMessageId = i
     name: channelName,
     type: ChannelType.GuildText,
     parent: config.categoryId,
-    topic: `ticket:${meta.value}:${interaction.user.id}`,
+    topic: `ticket:${meta.value}:${interaction.user.id}:${sourceMessageId}`,
     permissionOverwrites: overwrites,
   });
 
+  const panelText = await getTicketPanelText(guild.id, sourceMessageId);
+  await channel.send({
+    flags: MessageFlags.IsComponentsV2,
+    components: [{
+      type: 17,
+      accent_color: 0xe74c3c,
+      components: [
+        { type: 10, content: "## 티켓 안내" },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: panelText.openMessage || "티켓이 생성되었습니다." },
+        { type: 14, divider: true, spacing: 1 },
+        {
+          type: 1,
+          components: [new ButtonBuilder().setCustomId(`ticket_close:${channel.id}`).setLabel("닫기").setStyle(ButtonStyle.Danger).toJSON()],
+        },
+      ],
+    }],
+  });
+
+  await interaction.deleteReply().catch(() => {});
+
   await setGuildTicketConfig(guild.id, { openCount: nextCount });
-  await respondToInteraction(interaction, { content: `티켓이 생성되었습니다: ${channel}`, ephemeral: true });
+  // The ticket channel contains its own Components V2 안내 message.
 
 }
 
@@ -116,9 +138,10 @@ async function publishTicketPanel(interaction) {
       ),
     ],
     content: undefined,
-    ...buildTicketCreationPanel(targetChannel.name, defaultChoices, null, panelText.title, panelText.description),
+    ...buildTicketCreationPanel(targetChannel.name, defaultChoices, null, panelText.title, panelText.description, panelText.footer, panelText.thumbnailUrl, panelText.titleIcon, panelText.footerIconUrl),
   });
   await setTicketMessageAdminRoleIds(guild.id, ticketMessage.id, getPendingRoleIds(guild.id));
+  await setTicketMessageUseRoleIds(guild.id, ticketMessage.id, getPendingUseRoleIds(guild.id));
   await setTicketMessageChoices(guild.id, ticketMessage.id, defaultChoices);
 
   await respondToInteraction(interaction, { content: `티켓 안내를 ${targetChannel}에 게시했습니다.`, ephemeral: true });
@@ -190,8 +213,47 @@ async function closeTicket(interaction) {
     return;
   }
 
-  await respondToInteraction(interaction, { content: "티켓을 닫는 중입니다...", ephemeral: true });
-  await channel.delete("ticket closed");
+  const [, , , sourceMessageId] = String(channel.topic).split(":");
+  const adminRoleIds = sourceMessageId ? await getTicketMessageAdminRoleIds(interaction.guildId, sourceMessageId) : [];
+  for (const overwrite of [...channel.permissionOverwrites.cache.values()]) {
+    if (overwrite.id === interaction.guild.id || adminRoleIds.includes(overwrite.id)) continue;
+    await channel.permissionOverwrites.delete(overwrite.id, "ticket closed");
+  }
+  if (!channel.name.endsWith("-닫힘")) {
+    await channel.setName(`${channel.name}-닫힘`.slice(0, 100), "ticket closed");
+  }
+  await interaction.message.edit({
+    flags: MessageFlags.IsComponentsV2,
+    components: [{ type: 17, accent_color: 0x5865f2, components: [
+      { type: 10, content: "## 티켓 안내" },
+      { type: 14, divider: true, spacing: 1 },
+      { type: 10, content: "이 티켓은 닫혔습니다." },
+      { type: 14, divider: true, spacing: 1 },
+      { type: 1, components: [new ButtonBuilder().setCustomId(`ticket_reopen:${channel.id}`).setLabel("재개").setStyle(ButtonStyle.Success).toJSON()] },
+    ] }],
+  });
+  await respondToInteraction(interaction, { content: "티켓을 닫았습니다. 관리 역할만 채널을 볼 수 있습니다.", ephemeral: true });
+}
+
+async function reopenTicket(interaction) {
+  const channel = interaction.channel;
+  if (!channel || channel.type !== DiscordChannelType.GuildText || !channel.topic?.startsWith("ticket:")) return;
+  const [, , userId, sourceMessageId] = String(channel.topic).split(":");
+  const adminRoleIds = await getTicketMessageAdminRoleIds(interaction.guildId, sourceMessageId);
+  const overwrites = appendPrivateRoleOverwrites(buildBaseTicketOverwrites(interaction.guild, userId), adminRoleIds);
+  await channel.permissionOverwrites.set(overwrites, "ticket reopened");
+  if (channel.name.endsWith("-닫힘")) await channel.setName(channel.name.slice(0, -3), "ticket reopened");
+  await interaction.message.edit({
+    flags: MessageFlags.IsComponentsV2,
+    components: [{ type: 17, accent_color: 0xe74c3c, components: [
+      { type: 10, content: "## 티켓 안내" },
+      { type: 14, divider: true, spacing: 1 },
+      { type: 10, content: "티켓이 다시 열렸습니다." },
+      { type: 14, divider: true, spacing: 1 },
+      { type: 1, components: [new ButtonBuilder().setCustomId(`ticket_close:${channel.id}`).setLabel("닫기").setStyle(ButtonStyle.Danger).toJSON()] },
+    ] }],
+  });
+  await respondToInteraction(interaction, { content: "티켓을 다시 열었습니다.", ephemeral: true });
 }
 
 module.exports = {
@@ -199,5 +261,6 @@ module.exports = {
   publishTicketPanel,
   createTicketWithName,
   closeTicket,
+  reopenTicket,
   setExistingTicketChannelConfig,
 };

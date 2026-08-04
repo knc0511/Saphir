@@ -9,6 +9,7 @@ const DEFAULT_GUILD_TICKET_CONFIG = {
   channelId: null,
   categoryId: null,
   ticketMessageAdminRoleIds: {},
+  ticketMessageUseRoles: {},
   ticketChoices: {},
   ticketPanelText: {},
   stage2Choice: null,
@@ -129,16 +130,34 @@ async function setTicketMessageChoices(guildId, messageId, choices) {
 
 async function getTicketPanelText(guildId, messageId) {
   const config = await getGuildTicketConfig(guildId);
-  return config?.ticketPanelText?.[messageId] ?? { title: "", description: "", imageUrl: "" };
+  return config?.ticketPanelText?.[messageId] ?? { title: "", description: "", imageUrl: "", footer: "", openMessage: "", footerIconUrl: "", thumbnailUrl: "", titleIcon: "" };
 }
 
-async function setTicketPanelText(guildId, messageId, title, description, imageUrl = "") {
+async function setTicketPanelText(guildId, messageId, title, description, imageUrl = "", footer = "", thumbnailUrl = "", titleIcon = "", footerIconUrl = "", openMessage = "") {
   const config = await getGuildTicketConfig(guildId);
   return setGuildTicketConfig(guildId, {
     ticketPanelText: {
       ...(config?.ticketPanelText ?? {}),
-      [messageId]: { title: String(title ?? ""), description: String(description ?? ""), imageUrl: String(imageUrl ?? "") },
+      [messageId]: { title: String(title ?? ""), description: String(description ?? ""), imageUrl: String(imageUrl ?? ""), footer: String(footer ?? ""), openMessage: String(openMessage ?? ""), footerIconUrl: String(footerIconUrl ?? ""), thumbnailUrl: String(thumbnailUrl ?? ""), titleIcon: String(titleIcon ?? "") },
     },
+  });
+}
+
+async function removeTicketMessageData(guildId, messageId) {
+  const config = await getGuildTicketConfig(guildId);
+  const tracked = [config?.ticketMessageAdminRoleIds, config?.ticketMessageUseRoles, config?.ticketChoices, config?.ticketPanelText]
+    .some((map) => Object.prototype.hasOwnProperty.call(map ?? {}, messageId));
+  if (!tracked) return config;
+  const remove = (map) => {
+    const next = { ...(map ?? {}) };
+    delete next[messageId];
+    return next;
+  };
+  return setGuildTicketConfig(guildId, {
+    ticketMessageAdminRoleIds: remove(config?.ticketMessageAdminRoleIds),
+    ticketMessageUseRoles: remove(config?.ticketMessageUseRoles),
+    ticketChoices: remove(config?.ticketChoices),
+    ticketPanelText: remove(config?.ticketPanelText),
   });
 }
 
@@ -161,5 +180,6 @@ module.exports = {
   setTicketMessageChoices,
   getTicketPanelText,
   setTicketPanelText,
+  removeTicketMessageData,
   setGuildTicketStage2Choice,
 };

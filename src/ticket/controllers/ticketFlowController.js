@@ -27,6 +27,7 @@ const {
   createTicketWithName,
   setExistingTicketChannelConfig,
   closeTicket,
+  reopenTicket,
 } = require("../services/ticketService");
 const { getPendingRoleIds, setPendingRoleIds, getPendingUseRoleIds, setPendingUseRoleIds, getRoleMode, setRoleMode } = require("../services/ticketRoleState");
 const { TICKET_STAGE_IDS } = require("../domain/ticketDefinitions");
@@ -51,6 +52,10 @@ async function refreshTicketPanelMessage(guild, guildId, messageId, choices) {
     panelText.imageUrl,
     panelText.title,
     panelText.description,
+    panelText.footer,
+    panelText.thumbnailUrl,
+    panelText.titleIcon,
+    panelText.footerIconUrl,
   ));
   return true;
 }
@@ -68,9 +73,10 @@ async function handleTicketPanelSettings(interaction) {
     try {
       const message = await channel?.messages.fetch(messageId);
       if (message) {
+        const panelText = await getTicketPanelText(interaction.guildId, message.id);
         messages.push({
           id: message.id,
-          title: message.content || `${channel.name} 티켓`,
+          title: panelText.title || `티켓 패널 ${message.id.slice(-6)}`,
           channelName: channel.name,
         });
       }
@@ -104,8 +110,36 @@ async function handleTicketPanelEditorAction(interaction) {
       new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("panel_title").setLabel("패널 제목").setStyle(TextInputStyle.Short).setMaxLength(100).setValue(current.title).setRequired(false)),
       new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("panel_image_url").setLabel("이미지 링크").setStyle(TextInputStyle.Short).setMaxLength(1000).setValue(current.imageUrl ?? "").setRequired(false)),
       new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("panel_description").setLabel("패널 설명").setStyle(TextInputStyle.Paragraph).setMaxLength(4000).setValue(current.description).setRequired(false)),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("panel_footer").setLabel("하단 Footer").setStyle(TextInputStyle.Paragraph).setMaxLength(2000).setValue(current.footer ?? "").setRequired(false)),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("panel_open_message").setLabel("티켓 생성 후 안내 메시지").setStyle(TextInputStyle.Paragraph).setMaxLength(4000).setValue(current.openMessage ?? "").setRequired(false)),
     );
     return interaction.showModal(modal);
+  }
+  if (interaction.customId.startsWith("ticket_panel_internal:")) {
+    const messageId = interaction.customId.split(":")[1];
+    return interaction.editReply({ flags: 32768, components: [{ type: 17, accent_color: 0x5865f2, components: [
+      { type: 10, content: "## 티켓 내부 메시지 설정" },
+      { type: 14, divider: true, spacing: 1 },
+      { type: 10, content: "티켓이 생성된 채널에 출력될 내부 안내 메시지를 설정합니다." },
+      { type: 1, components: [
+        new ButtonBuilder().setCustomId(`ticket_panel_internal_edit:${messageId}`).setLabel("내부 메시지 수정").setStyle(ButtonStyle.Primary).toJSON(),
+        new ButtonBuilder().setCustomId(`ticket_panel_internal_back:${messageId}`).setLabel("티켓 생성 메시지 설정").setStyle(ButtonStyle.Secondary).toJSON(),
+      ] },
+    ] }] });
+  }
+  if (interaction.customId.startsWith("ticket_panel_internal_edit:")) {
+    const messageId = interaction.customId.split(":")[1];
+    const current = await getTicketPanelText(interaction.guildId, messageId);
+    const modal = new ModalBuilder().setCustomId(`ticket_panel_internal_modal:${messageId}`).setTitle("티켓 내부 메시지 설정");
+    modal.addComponents(new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId("panel_open_message").setLabel("티켓 내부 안내 메시지").setStyle(TextInputStyle.Paragraph).setMaxLength(4000).setValue(current.openMessage ?? "").setRequired(false),
+    ));
+    return interaction.showModal(modal);
+  }
+  if (interaction.customId.startsWith("ticket_panel_internal_back:")) {
+    const messageId = interaction.customId.split(":")[1];
+    const choices = await getTicketMessageChoices(interaction.guildId, messageId);
+    return interaction.editReply(buildTicketChoiceManager(messageId, choices));
   }
   if (interaction.customId.startsWith("ticket_panel_roles:")) {
     const messageId = interaction.customId.split(":")[1];
@@ -187,14 +221,14 @@ async function handleTicketPanelRole(interaction) {
 }
 
 async function handleTicketPanelRolePage(interaction) {
-  const [, messageId, direction, pageText] = interaction.customId.split(":");
-  const current = await getTicketMessageAdminRoleIds(interaction.guildId, messageId);
+  const [, kind, messageId, direction, pageText] = interaction.customId.split(":");
+  const current = kind === "use" ? await getTicketMessageUseRoleIds(interaction.guildId, messageId) : await getTicketMessageAdminRoleIds(interaction.guildId, messageId);
   const page = Math.max(0, (Number(pageText) || 0) + (direction === "next" ? 1 : -1));
-  return interaction.editReply(buildTicketPanelRoleManager(interaction.guild, messageId, current, page));
+  return interaction.editReply(buildTicketPanelRoleManager(interaction.guild, messageId, current, page, kind));
 }
 
 async function handleTicketPanelRoleSync(interaction) {
-  const [, messageId] = interaction.customId.split(":");
+  const [, kind, messageId] = interaction.customId.split(":");
   const config = await getGuildTicketConfig(interaction.guildId);
   const channel = interaction.guild?.channels?.cache?.get(config?.channelId);
   if (!channel) return interaction.editReply(buildInteractionNotice("티켓 생성 채널을 찾을 수 없습니다."));
@@ -203,8 +237,9 @@ async function handleTicketPanelRoleSync(interaction) {
     .filter((overwrite) => overwrite.allow.has("ViewChannel"))
     .map((overwrite) => overwrite.id)
     .filter((roleId) => interaction.guild.roles.cache.has(roleId));
-  await setTicketMessageAdminRoleIds(interaction.guildId, messageId, roleIds);
-  return interaction.editReply(buildTicketPanelRoleManager(interaction.guild, messageId, roleIds));
+  if (kind === "use") await setTicketMessageUseRoleIds(interaction.guildId, messageId, roleIds);
+  else await setTicketMessageAdminRoleIds(interaction.guildId, messageId, roleIds);
+  return interaction.editReply(buildTicketPanelRoleManager(interaction.guild, messageId, roleIds, 0, kind));
 }
 
 async function handleTicketPanelRoleConfirm(interaction) {
@@ -239,27 +274,47 @@ async function handleTicketChoiceEditModal(interaction) {
 
 async function handleTicketPanelTextModal(interaction) {
   const messageId = interaction.customId.split(":")[1];
-  await setTicketPanelText(interaction.guildId, messageId, interaction.fields.getTextInputValue("panel_title"), interaction.fields.getTextInputValue("panel_description"), interaction.fields.getTextInputValue("panel_image_url"));
+  const currentText = await getTicketPanelText(interaction.guildId, messageId);
+  await setTicketPanelText(interaction.guildId, messageId, interaction.fields.getTextInputValue("panel_title"), interaction.fields.getTextInputValue("panel_description"), interaction.fields.getTextInputValue("panel_image_url"), interaction.fields.getTextInputValue("panel_footer"), currentText.thumbnailUrl, currentText.titleIcon, currentText.footerIconUrl, interaction.fields.getTextInputValue("panel_open_message"));
   const config = await getGuildTicketConfig(interaction.guildId);
   const channel = interaction.guild?.channels?.cache?.get(config?.channelId);
   const message = await channel?.messages.fetch(messageId).catch(() => null);
   const choices = await getTicketMessageChoices(interaction.guildId, messageId);
   const panelText = await getTicketPanelText(interaction.guildId, messageId);
   if (message) {
-    await message.edit(buildTicketCreationPanel(channel.name, choices, panelText.imageUrl, panelText.title, panelText.description));
+    await message.edit(buildTicketCreationPanel(channel.name, choices, panelText.imageUrl, panelText.title, panelText.description, panelText.footer, panelText.thumbnailUrl, panelText.titleIcon, panelText.footerIconUrl));
   }
   const updatedChoices = await getTicketMessageChoices(interaction.guildId, messageId);
   return interaction.editReply(buildTicketChoiceManager(messageId, updatedChoices));
 }
 
+async function handleTicketPanelInternalModal(interaction) {
+  const messageId = interaction.customId.split(":")[1];
+  const current = await getTicketPanelText(interaction.guildId, messageId);
+  await setTicketPanelText(interaction.guildId, messageId, current.title, current.description, current.imageUrl, current.footer, current.thumbnailUrl, current.titleIcon, current.footerIconUrl, interaction.fields.getTextInputValue("panel_open_message"));
+  const choices = await getTicketMessageChoices(interaction.guildId, messageId);
+  return interaction.editReply(buildTicketChoiceManager(messageId, choices));
+}
+
 async function handleTicketChoiceSelect(interaction) {
   const choiceId = interaction.values?.[0];
   if (!choiceId || choiceId === "none") return undefined;
-  const choices = await getTicketMessageChoices(interaction.guildId, interaction.message.id);
+  const messageId = interaction.message.id;
+  const useRoleIds = await getTicketMessageUseRoleIds(interaction.guildId, messageId);
+  const memberRoleIds = interaction.member?.roles?.cache
+    ? [...interaction.member.roles.cache.keys()]
+    : [];
+  const canUseTicket = useRoleIds.includes(interaction.guildId)
+    || useRoleIds.some((roleId) => memberRoleIds.includes(roleId));
+  if (!canUseTicket) {
+    return interaction.followUp(buildInteractionNotice("이 티켓 생성 메시지를 사용할 권한이 없습니다."));
+  }
+
+  const choices = await getTicketMessageChoices(interaction.guildId, messageId);
   const choice = choices.find((item) => String(item.id) === String(choiceId));
   if (!choice) return undefined;
-  const result = await interaction.followUp({ ...buildTicketChoiceConfirmation(interaction.message.id, choice), ephemeral: true });
-  await refreshTicketPanelMessage(interaction.guild, interaction.guildId, interaction.message.id, choices);
+  const result = await interaction.followUp({ ...buildTicketChoiceConfirmation(messageId, choice), ephemeral: true });
+  await refreshTicketPanelMessage(interaction.guild, interaction.guildId, messageId, choices);
   return result;
 }
 
@@ -453,6 +508,10 @@ async function handleTicketClose(interaction) {
   return closeTicket(interaction);
 }
 
+async function handleTicketReopen(interaction) {
+  return reopenTicket(interaction);
+}
+
 module.exports = {
   handleTicketPanel,
   handleTicketPanelSettings,
@@ -467,6 +526,7 @@ module.exports = {
   handleTicketChoiceAddModal,
   handleTicketChoiceEditModal,
   handleTicketPanelTextModal,
+  handleTicketPanelInternalModal,
   handleTicketStage2,
   handleTicketStage2Category,
   handleTicketStage2Confirm,
@@ -480,4 +540,5 @@ module.exports = {
   handleTicketCreate,
   handleTicketOpen,
   handleTicketClose,
+  handleTicketReopen,
 };
